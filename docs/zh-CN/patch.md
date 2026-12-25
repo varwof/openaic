@@ -20,11 +20,13 @@ tarball** 的源码树做如下改动：
 | `crypto/x509/ext_dat.h` | 追加 `extern const X509V3_EXT_METHOD ossl_v3_aic;` |
 | `crypto/x509/standard_exts.h` | `standard_exts[]` 末尾追加 `&ossl_v3_aic`（NID 最大，保持升序） |
 | `crypto/x509/v3_aic.c`（新增） | 扩展方法：ASN.1 模板、d2i/i2d、打印、config v2i/i2v（见 `../src/v3_aic.c`，本仓库同步维护） |
-| `crypto/x509/aic_verify.c`（新增） | 验证钩子：DA 验签、SPKI 交叉校验、replay 缓存（见 `../src/aic_verify.c`） |
+| `crypto/x509/aic_verify.c`（新增） | 验证钩子：DA 验签（含 ML-DSA / Composite ML-DSA）、SPKI 交叉校验、X.509 签名辅助、replay 缓存（见 `../src/aic_verify.c`） |
 | `crypto/x509/v3_aic.h`（新增） | 见 `../src/v3_aic.h` |
 | `crypto/x509/aic_verify.h`（新增） | 见 `../src/aic_verify.h` |
+| `crypto/x509/x509_vfy.c` | 链签名验证走 `AIC_verify_x509_cert_signature`；EC 参数/密钥等级检查跳过 composite SPKI |
+| `crypto/x509/v3_purp.c` | 识别 Composite ML-DSA 签发者 SPKI 与主体签名算法匹配 |
 | `crypto/x509/build.info` | 加入 `v3_aic.c aic_verify.c` |
-| `util/libcrypto.num` | 追加 51 个 AIC 符号（ordinals 6055–6105）导出 |
+| `util/libcrypto.num` | 追加 54 个 AIC 符号（ordinals 6055–6108）导出 |
 
 ## 为什么用"补丁"而不是 provider
 
@@ -39,21 +41,25 @@ tarball** 的源码树做如下改动：
 - 未来若需要 3.0 LTS：x509 在 3.0/3.5 差异极小，按 `git cherry-pick` 思路
   另出一份 `openssl-3.0-*.patch`。
 
-## 手术树（surgery tree）与 `make gen-patch`
+## 从补丁构建与手术树
 
-`openssl-src/` 是一个独立的 git 仓库，作为**唯一真相源**：
+`make build`（以及 `make test-aic`）会解压纯净的 **OpenSSL 3.5.7 release
+tarball** 到 `patch-dir/`，并直接应用 `patch/openssl-3.5.7-aic.patch`。
+补丁是构建的真相源，`make build` 总是使用最新分发物。
+
+`openssl-src/` 是维护者用于编写和再生成补丁的可选独立 git 仓库：
 
 - 第一个提交 = 纯净基线（3.5.7 tarball 解压后 `git add -A` 提交）；
-- 后续提交 = AIC 手术改动（同步自本仓库 `src/`）；
+- 后续提交 = AIC 手术改动（同步自本仓库 `src/` 以及 `x509_vfy.c` / `v3_purp.c` 钩子）；
 - `make gen-patch` 执行 `git diff --binary HEAD~1..HEAD` 生成统一补丁。
 
-构建目标**从不删除**手术树：`make build` 把它复制到 `patch-dir/` 再 Configure。
-维护者本地保留手术树的独立备份。
+维护者本地保留手术树的独立备份；构建目标不依赖它。
 
 ```sh
+make build test           # pristine tarball + patch，全量验证
+make test-aic             # pristine tarball + patch + AIC/PQC 向量
 make gen-patch            # 再生成 patch/openssl-3.5.7-aic.patch
 git apply --check patch/openssl-3.5.7-aic.patch   # 对原始 3.5.7 树校验
-make build test           # 全量验证
 ```
 
 ## 维护注意（踩坑记录）
@@ -81,7 +87,7 @@ sed -e '1,8d' crypto/objects/obj_compat.h >> /tmp/h && mv /tmp/h include/openssl
 
 ### 符号导出与 ordinals
 
-`libcrypto.ld` 版本脚本的 `local: *` 会隐藏新符号，因此 51 个 AIC 符号必须
+`libcrypto.ld` 版本脚本的 `local: *` 会隐藏新符号，因此 54 个 AIC 符号必须
 追加进 `util/libcrypto.num`（格式 `NAME<pad>N\t3_5_0\tEXIST::FUNCTION:`），
 再 `make libcrypto.ld`（mkdef.pl 重新生成）。
 

@@ -75,6 +75,20 @@ unsigned char *openaic_params_from_json(const cJSON *obj, size_t *outlen)
     return bytes;
 }
 
+int openaic_params_is_container(const unsigned char *params, size_t n)
+{
+    cJSON *root;
+    int ok;
+    if (params == NULL || n == 0)
+        return 1;
+    root = openaic_params_parse(params, n);
+    if (root == NULL)
+        return 0;
+    ok = cJSON_IsObject(root) || cJSON_IsArray(root);
+    cJSON_Delete(root);
+    return ok;
+}
+
 int openaic_validate_max_concurrent(const unsigned char *params, size_t n)
 {
     cJSON *root = openaic_params_parse(params, n);
@@ -102,6 +116,8 @@ int openaic_validate_capability_params(const char *capabilityId,
 {
     if (params == NULL || n == 0)
         return 1;  /* empty params always acceptable */
+    if (!openaic_params_is_container(params, n))
+        return 0;
 
     if (capabilityId != NULL
         && strcmp(capabilityId, OPENAIC_CAP_MAX_CONCURRENT) == 0)
@@ -109,6 +125,19 @@ int openaic_validate_capability_params(const char *capabilityId,
 
     /* Fail-closed: parameters without a known validator are rejected. */
     return 0;
+}
+
+int openaic_validate_constraint_params(const char *capabilityId,
+                                       const unsigned char *params, size_t n)
+{
+    if (params == NULL || n == 0)
+        return 1;
+    if (!openaic_params_is_container(params, n))
+        return 0;
+    if (capabilityId != NULL
+        && strcmp(capabilityId, OPENAIC_CAP_MAX_CONCURRENT) == 0)
+        return openaic_validate_max_concurrent(params, n);
+    return 1;
 }
 
 int openaic_validate_constraint_scheme(const char *schemeId)

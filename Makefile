@@ -24,24 +24,22 @@ extract: fetch
 	@echo ">> sources ready at $(OPENSSL_SRC)"
 
 # ── patch application ─────────────────────────────────────────────────────
-# $(OPENSSL_SRC) is the *surgery tree*: a git repo with baseline + aic-patch
-# commits (see `make gen-patch` / docs). It is the single source of truth and
-# is NEVER deleted by build targets. $(PATCH_DIR) is a copy of the surgery
-# tree (already patched), ready to configure/build.
+# Builds from the pristine OpenSSL release tarball + the distributable patch
+# $(PATCH_FILE). This keeps `make build` / `make test-aic` aligned with the
+# patch artifact even when the optional surgery tree $(OPENSSL_SRC) is not
+# present or not synced. The surgery tree is only used by `make gen-patch`.
 .PHONY: apply-patch
-apply-patch: extract
-	@if [ ! -d $(OPENSSL_SRC)/.git ]; then \
-		echo ">> $(OPENSSL_SRC) is not a surgery tree; run 'make gen-patch' first"; \
-		exit 1; \
-	fi
+apply-patch: fetch
 	@rm -rf $(PATCH_DIR)
-	@cp -r $(OPENSSL_SRC) $(PATCH_DIR)
-	@echo ">> patch applied in $(PATCH_DIR) (copied from surgery tree $(OPENSSL_SRC))"
+	@mkdir -p $(PATCH_DIR)
+	@tar -xzf $(OPENSSL_TARBALL) -C $(PATCH_DIR) --strip-components=1
+	@cd $(PATCH_DIR) && patch -p1 --dry-run < $(CURDIR)/$(PATCH_FILE) >/dev/null && patch -p1 < $(CURDIR)/$(PATCH_FILE)
+	@echo ">> patch applied in $(PATCH_DIR) (pristine $(OPENSSL_TARBALL) + $(PATCH_FILE))"
 
 # ── build ────────────────────────────────────────────────────────────────
 # OpenSSL 3.5's -MMD deps race under parallel make: the same .c is compiled
-# for both libcrypto-lib-* and libcrypto-shlib-* (same .d.tmp), so -j often
-# fails with "mv: cannot stat *.d.tmp". Build serial to stay deterministic.
+# for both libcrypto-lib-* and libcrypto-shlib-* (same .d.tmp), so parallel
+# make often fails; build serial to stay deterministic.
 .PHONY: build
 build: apply-patch
 	@cd $(PATCH_DIR) && ./Configure $(OPENSSL_CONFIGURE_ARGS) >/dev/null
@@ -63,6 +61,62 @@ test-helper: build
 		-Ilib -Ilib/cjson -Wall -Wextra -O2
 	@./build/openaic_json_test
 	@echo ">> openaic helper tests OK"
+
+# ── CLC-v1 C core conformance (OpenSSL-free) ─────────────────────────────
+# Public CLC core plus the CLC-D action identity units. The evidence /
+# requirement / context / source-chain / obligation-discharge profiles live
+# in openaic-enterprise.
+.PHONY: test-clc
+test-clc:
+	@mkdir -p build
+	@$(CC) -o build/clc_vectors test/clc_vectors.c clc/clc.c clc/jcs.c \
+		lib/cjson/cJSON.c -Iclc -Ilib/cjson -Wall -Wextra -O2 -lm
+	@./build/clc_vectors
+	@echo ">> clc vector conformance OK"
+	@$(CC) -o build/clc_d_vectors test/clc_d_vectors.c clc/clc.c clc/jcs.c \
+		lib/cjson/cJSON.c -Iclc -Ilib/cjson -Wall -Wextra -O2 -lm
+	@./build/clc_d_vectors
+	@echo ">> clc-d containment/authorize-chain conformance OK"
+	@$(CC) -o build/clc_property_vectors test/clc_property_vectors.c clc/clc.c clc/jcs.c \
+		lib/cjson/cJSON.c -Iclc -Ilib/cjson -Wall -Wextra -O2 -lm
+	@./build/clc_property_vectors
+	@echo ">> clc property corpora OK"
+	@$(CC) -o build/clc_test test/clc_test.c clc/clc.c clc/jcs.c \
+		lib/cjson/cJSON.c -Iclc -Ilib/cjson -Wall -Wextra -O2 -lm
+	@./build/clc_test
+	@echo ">> clc unit tests OK"
+	@$(CC) -c clc/clc_profile_util.c -Iclc -Ilib/cjson -o build/clc_profile_util.o
+	@$(CC) -c clc/clc_digest.c -Iclc -Ilib/cjson -Isrc -o build/clc_digest.o
+	@$(CC) -c clc/clc_time.c -Iclc -Ilib/cjson -o build/clc_time.o
+	@$(CC) -c clc/clc_action.c -Iclc -Ilib/cjson -Isrc -o build/clc_action.o
+	@echo ">> clc public profile/action units compile OK"
+
+# ── openaic-tool (public AIC + AIC-JWT CLI) ───────────────────────────────
+.PHONY: openaic-tool
+openaic-tool: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
+	@mkdir -p build
+	@$(CC) -o build/openaic-tool cmd/openaic-tool/main.c lib/openaic.c \
+		lib/cjson/cJSON.c src/aick_jwt.c src/aick_jwk.c src/aick_spiffe.c \
+		src/aick_plugin.c src/aick_jwt_bridge.c src/aick_nonce_file.c src/aick_digest.c \
+		-Ilib -Ilib/cjson -Isrc -DAICK_HAVE_OPENSSL \
+		-I$(PATCH_DIR)/include -L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
+		-lcrypto -lssl -lm -Wall -Wextra -O2
+	@echo ">> openaic-tool built at build/openaic-tool"
+
+$(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a: $(OPENSSL_SRC)/.git/HEAD
+	@rm -rf $(PATCH_DIR)
+	@cp -r $(OPENSSL_SRC) $(PATCH_DIR)
+	@cd $(PATCH_DIR) && ./Configure $(OPENSSL_CONFIGURE_ARGS) >/dev/null
+	@$(MAKE) -C $(PATCH_DIR) -j1 build_libs
+	@echo ">> OpenSSL libs ready at $(PATCH_DIR)"
+
+# ── verify-jwt interop (Go supply ↔ C verify) ────────────────────────────
+.PHONY: test-verify-jwt
+test-verify-jwt: openaic-tool
+	@mkdir -p test/verify_jwt/out
+	@cd test/verify_jwt/gen && go run . -out ../out
+	@bash test/verify_jwt/run.sh
+	@echo ">> verify-jwt interop OK"
 
 # ── cross consistency (Go vectors ↔ C parse) ─────────────────────────────
 .PHONY: cross
@@ -87,15 +141,16 @@ test-aic: build test-helper
 	@echo ">> AIC extension tests OK"
 
 # ── patch regeneration ────────────────────────────────────────────────────
-# The surgery tree ($(OPENSSL_SRC)) is a git repo: first commit = pristine
-# baseline (v3.5.7 tarball), subsequent commits = the AIC surgery. The unified
-# diff against the baseline commit IS the distributable patch.
 .PHONY: gen-patch
 gen-patch:
 	@cd $(OPENSSL_SRC) && test -d .git || { echo ">> no surgery tree; run: extract+init"; exit 1; }
 	@cd $(OPENSSL_SRC) && git diff --binary HEAD~1..HEAD > $(CURDIR)/$(PATCH_FILE)
 	@echo ">> wrote $(PATCH_FILE)"
 	@echo "   verify: git apply --check $(CURDIR)/$(PATCH_FILE)  # against pristine v3.5.7"
+
+.PHONY: test-all
+test-all: test-clc test-aic test-verify-jwt
+	@echo ">> all public openaic tests OK"
 
 .PHONY: clean
 clean:

@@ -6,7 +6,7 @@
 
 > **招募维护者。** 这是一个开放、面向社区的实现。我们欢迎活跃维护者参与
 > 代码审查、移植、打包与平台测试。参与方式见
-> [CONTRIBUTING.md](../../.github/CONTRIBUTING.md)（org 级）与下文"贡献"一节。
+> [CONTRIBUTING.md](https://github.com/varwof/.github/blob/main/CONTRIBUTING.md)（org 级）与下文"贡献"一节。
 
 openaic 让 OpenSSL **3.5 LTS**（基线 **3.5.7**，支持至 2030-04-08）原生支持
 Varwof **AIC** X.509v3 扩展（`1.3.6.1.4.1.66257.1.1`，IANA PEN 66257）。
@@ -21,9 +21,11 @@ AIC 把一张普通的终端实体证书变成**机器可读的授权委托**：
    `-extfile`）。按规范，`Capability.parameters` 作为**不透明字节**处理，
    不引入运行时外部依赖。
 2. **验证钩子层**（打进 libcrypto 的补丁）：`aic_verify.c` 按签名算法 OID
-   分发完成 DA 验签（ECDSA / RSA-PKCS1 / RSA-PSS / Ed25519），交叉校验
-   `principalUid.keyHash` 是否等于用户证书的 `SHA-256(SPKI)`，并可选拒绝
-   重放 nonce。**默认关闭**，不改变 OpenSSL 原厂验证行为。
+   分发完成 DA 验签（ECDSA / RSA-PKCS1 / RSA-PSS / Ed25519 / ML-DSA-44/65/87 /
+   Composite ML-DSA），交叉校验 `principalUid.keyHash` 是否等于用户证书的
+   `SHA-256(SPKI)`，并可选拒绝重放 nonce。证书链签名验证也通过
+   `AIC_verify_x509_cert_signature()` 支持 Composite ML-DSA CA 证书。
+   **默认关闭**，除新增 Composite ML-DSA 签名支持外不改变 OpenSSL 原厂验证行为。
 3. **辅助层 `libopenaic`**（补丁外，vendored
    [cJSON](https://github.com/DaveGamble/cJSON)，MIT）：`parameters` 的 JSON
    解析/校验（如 `max-concurrent` 约束 `{"max":N}`）、人类可读 pretty-print、
@@ -53,9 +55,9 @@ AIC 有五种语言实现，全部与 Go 参考实现字节级兼容：
 |------|------|------|
 | Go（参考实现） | [varwof/types](https://github.com/varwof/types) | 完整 |
 | TypeScript | [varwof/aic-jwt](https://github.com/varwof/aic-jwt) | 完整（18 测试） |
-| C / OpenSSL | **本仓库（openaic）** | 实验性（13 测试） |
-| Java | [varwof/aic-lib-java](https://github.com/varwof/aic-lib-java) | 完整（69 测试） |
-| C# | [varwof/aic-lib-dotnet](https://github.com/varwof/aic-lib-dotnet) | 完整（69 测试） |
+| C / OpenSSL | **本仓库（openaic）** | 实验性（AIC/PQC/CLC 向量） |
+| Java | [varwof/aic-lib-java](https://github.com/varwof/aic-lib-java) | AIC + CLC SDK（164 测试） |
+| C# | [varwof/aic-lib-dotnet](https://github.com/varwof/aic-lib-dotnet) | AIC + CLC SDK（167 测试） |
 
 ## 背景
 
@@ -74,13 +76,14 @@ AIC（Authorization in Certificates）把授权证据直接嵌入证书，使网
 ```
 openaic/
 ├── patch/openssl-3.5.7-aic.patch   可分发补丁（唯一真相源；`make gen-patch` 再生成）
-├── src/                            补丁新增进 libcrypto 的 C 源
+├── src/                            libcrypto AIC 源 + 公开 SDK 辅助模块
 │   ├── v3_aic.c / v3_aic.h         扩展方法：ASN.1 + 打印 + config v2i/i2v
-│   └── aic_verify.c / aic_verify.h 验证钩子（DA 验签 / SPKI 交叉校验 / replay）
+│   ├── aic_verify.c / aic_verify.h 验证钩子（DA 验签 / SPKI 交叉校验 / replay）
+│   └── aick_*.c / aick.h           公开 AIC-JWT / JWK / SPIFFE / plugin 辅助
 ├── lib/                            libopenaic（补丁外辅助层）
 │   ├── openaic.c / openaic.h       参数 JSON、pretty-print、校验
 │   └── cjson/                      vendored cJSON（MIT）
-├── cmd/openaic-tool/               CLI：print / verify
+├── cmd/openaic-tool/               CLI：print / verify / verify-jwt / cert-jwk / spiffe
 ├── test/                           单测 + Go 交叉一致性向量
 │   ├── aic_ext_test.c              针对补丁后构建的扩展单测
 │   ├── openaic_json_test.c         libopenaic JSON/校验单测
@@ -144,6 +147,28 @@ AIC extension (critical=0):
     nonce (32 bytes)
 ```
 
+## 后量子签名（PQC）
+
+- **纯 ML-DSA-44/65/87**（[RFC 9881]）支持 DelegationAuthorization（`DA`）验签、
+  AIC X.509 证书链签名验证，以及 AIC-JWT bearer JWS 验证（`verify-jwt` 支持
+  ML-DSA-44/65/87 的 AKP JWK 公钥）。
+- **Composite ML-DSA**（[RFC 10073]）支持 `DA` 验签，并通过
+  `AIC_verify_x509_cert_signature()` 支持复合签名证书链验证；18 个 Composite
+  ML-DSA 实例全部纳入跨语言向量测试。
+- 两者都使用 OpenSSL 3.5 原生 ML-DSA provider，openaic 不自行实现密码原语。
+  Composite ML-DSA 公钥直接从证书的原始 SPKI 解析，因为 OpenSSL 3.5 无法将其
+  解码为 `EVP_PKEY`。
+- `AIC_verify_cert()` / `openaic-tool verify` 支持 AIC -03 策略开关
+  `AIC_VERIFY_REQUIRE_PQC` / `--require-pqc`（fail-closed：授权链上的 DA 签名、
+  证书外层签名和公钥必须全部为 ML-DSA 或 Composite ML-DSA）。
+  `openaic-tool verify-jwt --require-pqc` 要求外层与内层 DA JWS 均为
+  ML-DSA-44/65/87。
+- `principalUid.keyHash` 按证书携带的 DER SubjectPublicKeyInfo 精确计算，包含
+  ML-DSA 与 Composite ML-DSA 公钥；不支持的算法或畸形参数一律 fail closed。
+
+完整签名算法分发与 PQC 策略见 [docs/zh-CN/verify.md](docs/zh-CN/verify.md)，
+CLI 选项见 [docs/zh-CN/cli.md](docs/zh-CN/cli.md)。
+
 ## 验证钩子（默认关闭）
 
 ```c
@@ -169,7 +194,10 @@ int rc = AIC_verify_cert(agent_cert, untrusted, &opts);
 ```sh
 openaic-tool print  <agent.pem>
 openaic-tool verify <agent.pem> --user <principal.pem> [--no-check-spki]
-                    [--no-verify-da] [--require] [--replay]
+                    [--no-verify-da] [--require] [--replay] [--require-pqc]
+openaic-tool verify-jwt <token> --key <pubkey.pem> [--require-pqc]
+openaic-tool cert-jwk <cert.pem> [--jwks]
+openaic-tool spiffe parse|verify ...
 ```
 
 参考：[docs/zh-CN/cli.md](docs/zh-CN/cli.md)。
@@ -180,7 +208,7 @@ openaic-tool verify <agent.pem> --user <principal.pem> [--no-check-spki]
 
 - **报告 bug / 提需求** — 直接开 issue；bug 报告无需签署贡献者协议。
 - **提交补丁** — 代码贡献走 pull request，需在提交信息中带 `Signed-off-by`
-  行（DCO）。org 级流程见 [CONTRIBUTING.md](../../.github/CONTRIBUTING.md)。
+  行（DCO）。org 级流程见 [CONTRIBUTING.md](https://github.com/varwof/.github/blob/main/CONTRIBUTING.md)。
 - **成为维护者** — 合并数个 PR 后可申请 collaborator 权限；长期活跃的
   reviewer 将被邀请接管本 SDK 的维护。
 

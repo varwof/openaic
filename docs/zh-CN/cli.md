@@ -73,6 +73,8 @@ openaic-tool verify <agent.pem> [options]
 | `--no-verify-da` | 跳过 DA 签名校验 |
 | `--require` | 证书无 AIC 时报失败 |
 | `--no-require` | 无 AIC 视为跳过（返回成功并打印提示，默认） |
+| `--check-spiffe` | 存在 SPIFFE SAN 时执行 AIC -03 agentId 映射校验 |
+| `--require-pqc` | 要求 DA 及证书签名/公钥均为 ML-DSA/Composite |
 | `--replay` | 防重放：拒绝重复 nonce（有状态，进程内一次性） |
 
 退出码：

@@ -46,6 +46,12 @@ char *openaic_params_canonical(const unsigned char *params, size_t n);
 char *openaic_params_pretty(const unsigned char *params, size_t n);
 
 /*
+ * True when params is empty/absent or a JSON object/array container.
+ * Bare scalars ("123", true, "x", null) and invalid JSON return 0.
+ */
+int openaic_params_is_container(const unsigned char *params, size_t n);
+
+/*
  * Build parameters bytes from a JSON object (minified, exact length in
  * *outlen). Caller frees with OPENSSL-equivalent free (cJSON_free).
  */
@@ -63,6 +69,11 @@ int openaic_validate_max_concurrent(const unsigned char *params, size_t n);
  * are rejected (fail-closed). Returns 1 valid, 0 invalid.
  */
 int openaic_validate_capability_params(const char *capabilityId,
+                                       const unsigned char *params, size_t n);
+
+/* Validate authorizationConstraint parameters: empty, JSON object/array, and
+ * max-concurrent {"max":N} shape when capabilityId is max-concurrent. */
+int openaic_validate_constraint_params(const char *capabilityId,
                                        const unsigned char *params, size_t n);
 
 /*

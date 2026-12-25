@@ -17,23 +17,35 @@ echo "==> fetching OpenSSL $(OPENSSL_VERSION)"
 [ -f "$OPENSSL_TARBALL" ] || curl -fL $PROXY_OPT -o "$OPENSSL_TARBALL" \
     "$OPENSSL_URL_BASE/$OPENSSL_TARBALL"
 
-echo "==> extracting"
-rm -rf "$OPENSSL_SRC"
-tar -xzf "$OPENSSL_TARBALL"
-mv "openssl-$OPENSSL_VERSION" "$OPENSSL_SRC"
+echo "==> extracting pristine tarball"
+rm -rf "$PATCH_DIR"
+mkdir -p "$PATCH_DIR"
+tar -xzf "$OPENSSL_TARBALL" -C "$PATCH_DIR" --strip-components=1
 
 echo "==> applying patch"
-rm -rf "$PATCH_DIR"
-cp -r "$OPENSSL_SRC" "$PATCH_DIR"
 cd "$PATCH_DIR"
-git init -q && git add -A
 git apply "$OLDPWD/$PATCH_FILE" || patch -p1 < "$OLDPWD/$PATCH_FILE"
 cd "$OLDPWD"
 
 echo "==> configure & build"
 cd "$PATCH_DIR"
 ./Configure $OPENSSL_CONFIGURE_ARGS
-make -j"$(nproc)" build_libs build_apps
+make -j1 build_libs build_apps
 cd "$OLDPWD"
+
+echo "==> openaic AIC tests"
+mkdir -p test/vectors/out build
+(cd test/vectors && go mod tidy && go run . -out out/)
+"${CC:-cc}" -o build/openaic_json_test test/openaic_json_test.c lib/openaic.c lib/cjson/cJSON.c \
+    -Ilib -Ilib/cjson -Wall -Wextra -O2
+./build/openaic_json_test
+"${CC:-cc}" -o build/aic_ext_test test/aic_ext_test.c lib/openaic.c lib/cjson/cJSON.c \
+    -Ilib -Ilib/cjson -Isrc -I"$PATCH_DIR/include" \
+    -L"$PATCH_DIR" -Wl,-rpath,"$PWD/$PATCH_DIR" \
+    -lcrypto -lssl -Wall -Wextra -O2
+./build/aic_ext_test test/vectors/out
+
+echo "==> CLC core tests"
+make test-clc
 
 echo "==> build OK"

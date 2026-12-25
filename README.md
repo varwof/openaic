@@ -11,7 +11,7 @@
 
 > **Maintainers wanted.** This is an open, community-oriented implementation.
 > We welcome active maintainers for review, porting, packaging, and platform
-> testing. See [CONTRIBUTING.md](../../.github/CONTRIBUTING.md) (org-wide) and
+> testing. See [CONTRIBUTING.md](https://github.com/varwof/.github/blob/main/CONTRIBUTING.md) (org-wide) and
 > the "Contributing" section below.
 
 openaic adds native support for the Varwof **AIC** X.509v3 extension
@@ -30,11 +30,11 @@ The work is split into three layers:
    `Capability.parameters` is treated as **opaque bytes**; no runtime
    dependency is introduced.
 2. **Verification hooks** (patched into libcrypto): `aic_verify.c` verifies the
-   DA signature (ECDSA / RSA-PKCS1 / RSA-PSS / Ed25519, dispatched by the
-   signature-algorithm OID), cross-checks `principalUid.keyHash` against
-   `SHA-256(SPKI)` of the user certificate, and optionally rejects replayed
-   nonces. **Off by default** — stock OpenSSL verification behaviour is
-   unchanged.
+   DA signature (ECDSA / RSA-PKCS1 / RSA-PSS / Ed25519 / ML-DSA-44/65/87 /
+   Composite ML-DSA, dispatched by the signature-algorithm OID), cross-checks
+   `principalUid.keyHash` against `SHA-256(SPKI)` of the user certificate, and
+   optionally rejects replayed nonces. **Off by default** — stock OpenSSL
+   verification behaviour is unchanged.
 3. **Helper layer `libopenaic`** (outside the patch, vendored
    [cJSON](https://github.com/DaveGamble/cJSON), MIT): JSON parsing/validation
    of `parameters` (e.g. the `max-concurrent` constraint `{"max":N}`),
@@ -69,9 +69,9 @@ reference:
 |----------|-----------|--------|
 | Go (reference) | [varwof/types](https://github.com/varwof/types) | complete |
 | TypeScript | [varwof/aic-jwt](https://github.com/varwof/aic-jwt) | complete (18 tests) |
-| C / OpenSSL | **this repo (openaic)** | experimental (13 tests) |
-| Java | [varwof/aic-lib-java](https://github.com/varwof/aic-lib-java) | complete (69 tests) |
-| C# | [varwof/aic-lib-dotnet](https://github.com/varwof/aic-lib-dotnet) | complete (69 tests) |
+| C / OpenSSL | **this repo (openaic)** | experimental (AIC/PQC/CLC corpora) |
+| Java | [varwof/aic-lib-java](https://github.com/varwof/aic-lib-java) | AIC + CLC SDK (164 tests) |
+| C# | [varwof/aic-lib-dotnet](https://github.com/varwof/aic-lib-dotnet) | AIC + CLC SDK (167 tests) |
 
 ## Background
 
@@ -95,13 +95,14 @@ kept byte-compatible with those Go types (see [docs/asn1.md](docs/asn1.md)).
 openaic/
 ├── patch/openssl-3.5.7-aic.patch   the distributable patch (source of truth;
 │                                   regenerate via `make gen-patch`)
-├── src/                            C sources the patch adds to libcrypto
+├── src/                            libcrypto AIC sources + public SDK helpers
 │   ├── v3_aic.c / v3_aic.h         extension method: ASN.1 + print + config v2i/i2v
-│   └── aic_verify.c / aic_verify.h verification hooks (DA verify / SPKI / replay)
+│   ├── aic_verify.c / aic_verify.h verification hooks (DA verify / SPKI / replay)
+│   └── aick_*.c / aick.h           public AIC-JWT / JWK / SPIFFE / plugin helpers
 ├── lib/                            libopenaic (outside the patch)
 │   ├── openaic.c / openaic.h       parameter JSON, pretty-print, validation
 │   └── cjson/                      vendored cJSON (MIT)
-├── cmd/openaic-tool/               CLI: print / verify
+├── cmd/openaic-tool/               CLI: print / verify / verify-jwt / cert-jwk / spiffe
 ├── test/                           unit tests + Go cross-consistency vectors
 │   ├── aic_ext_test.c              extension tests against the patched build
 │   ├── openaic_json_test.c         libopenaic JSON/validation tests
@@ -172,6 +173,30 @@ AIC extension (critical=0):
     nonce (32 bytes)
 ```
 
+## Post-quantum signatures
+
+- **Pure ML-DSA-44/65/87** ([RFC 9881](https://www.rfc-editor.org/rfc/rfc9881)) is supported for DelegationAuthorization
+  (`DA`) signatures, AIC X.509 certificate-chain signature verification and
+  AIC-JWT bearer JWS (with AKP JWK keys in `verify-jwt`).
+- **Composite ML-DSA** ([RFC 10073](https://www.rfc-editor.org/rfc/rfc10073)) is supported for DA verification and
+  certificate-chain verification through `AIC_verify_x509_cert_signature()`;
+  all 18 Composite ML-DSA instantiations are covered by the cross-language
+  vector tests.
+- Both use OpenSSL 3.5's native ML-DSA provider; openaic does not implement its
+  own cryptographic primitives. Composite ML-DSA SPKIs are parsed from the raw
+  certificate SPKI because OpenSSL 3.5 cannot decode them into an `EVP_PKEY`.
+- `AIC_verify_cert()` / `openaic-tool verify` accept the AIC -03 policy flag
+  `AIC_VERIFY_REQUIRE_PQC` / `--require-pqc` (fail-closed: DA signature and
+  certificate outer signatures/keys on the authorization path must all be
+  ML-DSA or Composite ML-DSA). `openaic-tool verify-jwt --require-pqc` requires
+  ML-DSA-44/65/87 for the outer and inner DA JWS.
+- `principalUid.keyHash` is computed over the exact DER SubjectPublicKeyInfo,
+  including ML-DSA and Composite ML-DSA public keys. Algorithms/parameters that
+  are unsupported or malformed fail closed.
+
+See [docs/verify.md](docs/verify.md) for the full signature dispatch and PQC
+policy details, and [docs/cli.md](docs/cli.md) for `verify-jwt --require-pqc`.
+
 ## Verification hooks (off by default)
 
 ```c
@@ -198,7 +223,10 @@ algorithm dispatch and security boundaries.
 ```sh
 openaic-tool print  <agent.pem>
 openaic-tool verify <agent.pem> --user <principal.pem> [--no-check-spki]
-                    [--no-verify-da] [--require] [--replay]
+                    [--no-verify-da] [--require] [--replay] [--require-pqc]
+openaic-tool verify-jwt <token> --key <pubkey.pem> [--require-pqc]
+openaic-tool cert-jwk <cert.pem> [--jwks]
+openaic-tool spiffe parse|verify ...
 ```
 
 Reference: [docs/cli.md](docs/cli.md).
@@ -212,7 +240,7 @@ to contribute:
   require a contributor agreement.
 - **Send a patch** — code contributions go through pull requests and require a
   DCO sign-off (a `Signed-off-by` line in the commit message). The org-wide
-  process is in [CONTRIBUTING.md](../../.github/CONTRIBUTING.md).
+  process is in [CONTRIBUTING.md](https://github.com/varwof/.github/blob/main/CONTRIBUTING.md).
 - **Become a maintainer** — after a few merged PRs, ask for collaborator
   access; regular reviewers are invited to take ownership of this SDK.
 

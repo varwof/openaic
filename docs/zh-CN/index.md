@@ -23,7 +23,7 @@ openaic 为 OpenSSL 3.5 LTS 提供 AIC（Authorization in Certificates）X.509v3
 | 文档 | 内容 |
 |------|------|
 | [config.md](config.md) | 用配置文件（`-extfile`）签发 AIC 证书：`aicbody` 各字段、NCONF 陷阱、完整示例 |
-| [cli.md](cli.md) | `openaic-tool` 命令参考：`print` / `verify` 全部选项与退出码 |
+| [cli.md](cli.md) | `openaic-tool` 命令参考：`print` / `verify` / `verify-jwt` / `cert-jwk` / `spiffe` |
 
 ## 快速入口
 

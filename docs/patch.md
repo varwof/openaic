@@ -15,11 +15,13 @@ the **OpenSSL 3.5.7 release tarball** source tree it makes these changes:
 | `crypto/x509/ext_dat.h` | appends `extern const X509V3_EXT_METHOD ossl_v3_aic;` |
 | `crypto/x509/standard_exts.h` | appends `&ossl_v3_aic` at the end of `standard_exts[]` (highest NID, keeps ascending order) |
 | `crypto/x509/v3_aic.c` (new) | extension method: ASN.1 templates, d2i/i2d, printing, config v2i/i2v (see `../src/v3_aic.c`, maintained in sync) |
-| `crypto/x509/aic_verify.c` (new) | verification hooks: DA verify, SPKI cross-check, replay cache (see `../src/aic_verify.c`) |
+| `crypto/x509/aic_verify.c` (new) | verification hooks: DA verify (incl. ML-DSA / Composite ML-DSA), SPKI cross-check, X.509 signature helper, replay cache (see `../src/aic_verify.c`) |
 | `crypto/x509/v3_aic.h` (new) | see `../src/v3_aic.h` |
 | `crypto/x509/aic_verify.h` (new) | see `../src/aic_verify.h` |
+| `crypto/x509/x509_vfy.c` | routes chain signature verification through `AIC_verify_x509_cert_signature`; skips composite SPKIs in EC-parameter/key-level checks |
+| `crypto/x509/v3_purp.c` | recognizes Composite ML-DSA issuer SPKI / subject signature algorithm matching |
 | `crypto/x509/build.info` | adds `v3_aic.c aic_verify.c` |
-| `util/libcrypto.num` | exports 51 AIC symbols (ordinals 6055–6105) |
+| `util/libcrypto.num` | exports 55 AIC symbols (ordinals 6055–6109) |
 
 ## Why a patch and not a provider
 
@@ -37,24 +39,30 @@ the **OpenSSL 3.5.7 release tarball** source tree it makes these changes:
 - If 3.0 LTS is ever needed: x509 differs very little between 3.0/3.5, so a
   separate `openssl-3.0-*.patch` can be produced by `git cherry-pick`.
 
-## Surgery tree and `make gen-patch`
+## Builds from the patch and the surgery tree
 
-`openssl-src/` is a separate git repository and is the **single source of
-truth**:
+`make build` (and `make test-aic`) extract the pristine **OpenSSL 3.5.7 release
+tarball** into `patch-dir/` and apply `patch/openssl-3.5.7-aic.patch` directly.
+The patch is therefore the build source of truth and `make build` always uses
+the latest distributable artifact.
+
+`openssl-src/` is an optional separate git repository used by maintainers to
+author and regenerate the patch:
 
 - first commit = pristine baseline (3.5.7 tarball extracted, `git add -A`);
-- subsequent commits = the AIC surgery (synced from this repo's `src/`);
+- subsequent commits = the AIC surgery (synced from this repo's `src/` plus the
+  `x509_vfy.c` / `v3_purp.c` hooks);
 - `make gen-patch` runs `git diff --binary HEAD~1..HEAD` to produce the unified
   patch.
 
-Build targets **never delete** the surgery tree: `make build` copies it to
-`patch-dir/` and configures there. Maintainers keep a local backup of the
-surgery tree.
+Maintainers keep a local backup of the surgery tree; build targets do not
+depend on it.
 
 ```sh
+make build test           # pristine tarball + patch, full validation
+make test-aic             # pristine tarball + patch + AIC/PQC vectors
 make gen-patch            # regenerate patch/openssl-3.5.7-aic.patch
 git apply --check patch/openssl-3.5.7-aic.patch   # verify against pristine 3.5.7
-make build test           # full validation
 ```
 
 ## Maintenance notes (lessons learned)
@@ -84,7 +92,7 @@ Missing the `obj_compat.h` append loses the `DEPRECATED_3_0` section.
 
 ### Symbol export and ordinals
 
-The `libcrypto.ld` version script's `local: *` hides new symbols, so the 51 AIC
+The `libcrypto.ld` version script's `local: *` hides new symbols, so the 55 AIC
 symbols must be appended to `util/libcrypto.num` (format
 `NAME<pad>N\t3_5_0\tEXIST::FUNCTION:`), then `make libcrypto.ld`
 (mkdef.pl regenerates it).

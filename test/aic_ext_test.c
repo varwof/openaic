@@ -25,6 +25,7 @@
 #include <openssl/err.h>
 #include <openssl/pem.h>
 #include <openssl/x509v3.h>
+#include <openssl/x509_vfy.h>
 
 #include "openaic.h"
 #include "v3_aic.h"
@@ -51,6 +52,230 @@ static X509 *load_cert(const char *path)
 static AIC *extract_aic(X509 *cert, int *crit)
 {
     return X509_get_ext_d2i(cert, NID_AIC, crit, NULL);
+}
+
+static void check_pqc_case(const char *vd, const char *label, X509 *user)
+{
+    char path[1024];
+    char msg[256];
+    X509 *good, *tampered;
+    STACK_OF(X509) *st;
+    AIC_VERIFY_OPTS opts;
+    int rc;
+
+    snprintf(path, sizeof(path), "%s/aic-%s.pem", vd, label);
+    good = load_cert(path);
+    snprintf(msg, sizeof(msg), "%s good cert loaded", label);
+    CHECK(good != NULL, msg);
+
+    snprintf(path, sizeof(path), "%s/aic-%s-tampered.pem", vd, label);
+    tampered = load_cert(path);
+    snprintf(msg, sizeof(msg), "%s tampered cert loaded", label);
+    CHECK(tampered != NULL, msg);
+
+    st = sk_X509_new_null();
+    CHECK(st != NULL && sk_X509_push(st, user), "pqc untrusted stack");
+    memset(&opts, 0, sizeof(opts));
+    opts.flags = AIC_VERIFY_CHECK_SPKI | AIC_VERIFY_VERIFY_DA;
+
+    snprintf(msg, sizeof(msg), "%s good verifies", label);
+    rc = AIC_verify_cert(good, st, &opts);
+    CHECK(rc == 1, msg);
+
+    snprintf(msg, sizeof(msg), "%s tampered rejected", label);
+    rc = AIC_verify_cert(tampered, st, &opts);
+    CHECK(rc == 0, msg);
+
+    sk_X509_pop_free(st, X509_free);
+    X509_free(good);
+    X509_free(tampered);
+}
+
+static AIC *fresh_aic(X509 *cert)
+{
+    int crit = 0;
+    return extract_aic(cert, &crit);
+}
+
+static AIC_EXTFIELD *make_ext(const char *oid, int critical,
+                              const unsigned char *val, int vlen)
+{
+    AIC_EXTFIELD *ext = AIC_EXTFIELD_new();
+    if (ext == NULL)
+        return NULL;
+    ext->extnID = OBJ_txt2obj(oid, 1);
+    ext->critical = critical ? 0xFF : 0;
+    if (ext->extnValue == NULL) {
+        ext->extnValue = ASN1_OCTET_STRING_new();
+        if (ext->extnValue == NULL) {
+            AIC_EXTFIELD_free(ext);
+            return NULL;
+        }
+    }
+    if (ext->extnID == NULL
+        || !ASN1_OCTET_STRING_set(ext->extnValue, val, vlen)) {
+        AIC_EXTFIELD_free(ext);
+        return NULL;
+    }
+    return ext;
+}
+
+static void check_aic03_validation(X509 *agent)
+{
+    AIC *aic;
+    const char *err = NULL;
+    /* DelegationDepthControl DER: SEQUENCE { chainDepth, maxDepth }. */
+    static const unsigned char ddc_ok[] = { 0x30, 0x06, 0x02, 0x01, 0x00, 0x02, 0x01, 0x01 };
+    static const unsigned char ddc_nested[] = { 0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x02 };
+    static const unsigned char ddc_bad[] = { 0x30, 0x03, 0x02, 0x01, 0x00 };
+    AIC_EXTFIELD *ext;
+
+    aic = fresh_aic(agent);
+    if (aic == NULL) {
+        CHECK(0, "AIC-03 validation fixture loads");
+        return;
+    }
+
+    /* known critical extension is allowed; unknown critical is rejected */
+    aic->extensions = sk_AIC_EXTFIELD_new_null();
+    ext = make_ext("1.3.6.1.4.1.66257.1.1.4", 1, ddc_ok, sizeof ddc_ok);
+    CHECK(ext != NULL && sk_AIC_EXTFIELD_push(aic->extensions, ext) > 0,
+          "build critical DDC extension");
+    CHECK(AIC_validate(aic, &err) == 1, "valid DDC edge (0,1) accepted");
+    AIC_free(aic);
+
+    aic = fresh_aic(agent);
+    aic->extensions = sk_AIC_EXTFIELD_new_null();
+    ext = make_ext("1.2.3.4.5", 1, ddc_ok, 1);
+    CHECK(ext != NULL && sk_AIC_EXTFIELD_push(aic->extensions, ext) > 0,
+          "build unknown critical extension");
+    CHECK(AIC_validate(aic, &err) == 0,
+          "unknown critical extension rejected");
+    AIC_free(aic);
+
+    aic = fresh_aic(agent);
+    aic->extensions = sk_AIC_EXTFIELD_new_null();
+    ext = make_ext("1.2.3.4.5", 0, ddc_ok, 1);
+    CHECK(ext != NULL && sk_AIC_EXTFIELD_push(aic->extensions, ext) > 0,
+          "build unknown non-critical extension");
+    CHECK(AIC_validate(aic, &err) == 1,
+          "unknown non-critical extension accepted");
+    AIC_free(aic);
+
+    aic = fresh_aic(agent);
+    aic->extensions = sk_AIC_EXTFIELD_new_null();
+    ext = make_ext("1.3.6.1.4.1.66257.1.1.4", 0, ddc_nested,
+                   sizeof ddc_nested);
+    CHECK(ext != NULL && sk_AIC_EXTFIELD_push(aic->extensions, ext) > 0,
+          "build nested DDC extension");
+    CHECK(AIC_validate(aic, &err) == 0,
+          "DDC chainDepth > 0 rejected");
+    AIC_free(aic);
+
+    aic = fresh_aic(agent);
+    aic->extensions = sk_AIC_EXTFIELD_new_null();
+    ext = make_ext("1.3.6.1.4.1.66257.1.1.4", 0, ddc_bad, sizeof ddc_bad);
+    CHECK(ext != NULL && sk_AIC_EXTFIELD_push(aic->extensions, ext) > 0,
+          "build malformed DDC extension");
+    CHECK(AIC_validate(aic, &err) == 0,
+          "malformed DDC rejected");
+    AIC_free(aic);
+
+    /* principalUid hashAlgo / keyHash length must agree */
+    aic = fresh_aic(agent);
+    aic->principalUid->hashAlgo->algorithm = OBJ_nid2obj(NID_sha384);
+    CHECK(AIC_validate(aic, &err) == 0,
+          "principalUid keyHash length mismatch rejected");
+    AIC_free(aic);
+
+    /* requestedLifetime bounds */
+    aic = fresh_aic(agent);
+    ASN1_INTEGER_set(aic->delegationAuthorization->requestedLifetime, 90000);
+    CHECK(AIC_validate(aic, &err) == 0,
+          "requestedLifetime > 86400 rejected");
+    AIC_free(aic);
+
+    aic = fresh_aic(agent);
+    ASN1_INTEGER_set(aic->delegationAuthorization->requestedLifetime, 0);
+    CHECK(AIC_validate(aic, &err) == 1,
+          "requestedLifetime 0 defaults to 3600");
+    AIC_free(aic);
+
+    /* constraint scheme alias varwof/constraint-v1 is accepted; capability
+     * with the reserved scheme is rejected. */
+    aic = fresh_aic(agent);
+    AIC_CAPABILITY *c = sk_AIC_CAPABILITY_value(aic->authorizationConstraints, 0);
+    ASN1_STRING_set(c->schemeId, "varwof/constraint-v1",
+                    (int)strlen("varwof/constraint-v1"));
+    CHECK(AIC_validate(aic, &err) == 1,
+          "varwof/constraint-v1 constraint scheme accepted");
+    AIC_free(aic);
+
+    aic = fresh_aic(agent);
+    c = sk_AIC_CAPABILITY_value(aic->capabilities, 0);
+    ASN1_STRING_set(c->schemeId, "varwof/constraint-v1",
+                    (int)strlen("varwof/constraint-v1"));
+    CHECK(AIC_validate(aic, &err) == 0,
+          "reserved constraint scheme forbidden in capabilities");
+    AIC_free(aic);
+
+    /* SPIFFE agentId mapping helper */
+    CHECK(AIC_validate_spiffe_agent_id("spiffe://example.org/agent/worker-1",
+                                       "worker-1") == 1,
+          "SPIFFE final path segment matches");
+    CHECK(AIC_validate_spiffe_agent_id("spiffe://example.org/agent/worker-1",
+                                       "spiffe://example.org/agent/worker-1") == 1,
+          "SPIFFE legacy full URI matches");
+    CHECK(AIC_validate_spiffe_agent_id("spiffe://example.org/agent/worker-1",
+                                       "worker-2") == 0,
+          "SPIFFE mismatched agentId rejected");
+    CHECK(AIC_validate_spiffe_agent_id("", "worker-1") == 1,
+          "absent SPIFFE SAN is a no-op");
+}
+
+static void check_chain(const char *vd, const char *ca_file,
+                        const char *leaf_file, const char *bad_file,
+                        const char *label)
+{
+    char path[1024], msg[256];
+    X509 *ca, *leaf, *bad;
+    X509_STORE *store = NULL;
+    X509_STORE_CTX *ctx = NULL;
+    int rc;
+
+    snprintf(path, sizeof(path), "%s/%s", vd, ca_file);
+    ca = load_cert(path);
+    snprintf(path, sizeof(path), "%s/%s", vd, leaf_file);
+    leaf = load_cert(path);
+    snprintf(path, sizeof(path), "%s/%s", vd, bad_file);
+    bad = load_cert(path);
+    snprintf(msg, sizeof(msg), "load %s CA/leaf vectors", label);
+    CHECK(ca != NULL && leaf != NULL && bad != NULL, msg);
+    if (ca == NULL || leaf == NULL || bad == NULL)
+        goto out;
+
+    store = X509_STORE_new();
+    ctx = X509_STORE_CTX_new();
+    CHECK(store != NULL && ctx != NULL && X509_STORE_add_cert(store, ca) == 1,
+          "build chain trust store");
+
+    X509_STORE_CTX_init(ctx, store, leaf, NULL);
+    rc = X509_verify_cert(ctx);
+    snprintf(msg, sizeof(msg), "%s-signed leaf verifies under %s CA", label, label);
+    CHECK(rc == 1, msg);
+    X509_STORE_CTX_cleanup(ctx);
+
+    X509_STORE_CTX_init(ctx, store, bad, NULL);
+    rc = X509_verify_cert(ctx);
+    snprintf(msg, sizeof(msg), "tampered %s-signed leaf rejected", label);
+    CHECK(rc <= 0, msg);
+    X509_STORE_CTX_cleanup(ctx);
+ out:
+    X509_STORE_CTX_free(ctx);
+    X509_STORE_free(store);
+    X509_free(ca);
+    X509_free(leaf);
+    X509_free(bad);
 }
 
 int main(int argc, char **argv)
@@ -171,6 +396,169 @@ int main(int argc, char **argv)
 
     rc = AIC_verify_cert(v2swap, untrusted, &opts);
     CHECK(rc == 0, "aic-v2-swap rejected (agent key swap caught by binding)");
+
+    check_aic03_validation(agent);
+
+    /* AIC -03 RequirePQC policy: classical principal/agent cert rejected;
+     * a fully ML-DSA principal + agent key/cert + DA passes. */
+    {
+        AIC_VERIFY_OPTS pqopt = opts;
+        X509 *pqcAgent = NULL, *pqcUser = NULL;
+        STACK_OF(X509) *pqcUntrusted = NULL;
+        pqopt.flags |= AIC_VERIFY_REQUIRE_PQC;
+        rc = AIC_verify_cert(agent, untrusted, &pqopt);
+        CHECK(rc == 0, "RequirePQC rejects classical cert chain");
+
+        snprintf(path, sizeof(path), "%s/aic-mldsa-requirepqc.pem", vd);
+        pqcAgent = load_cert(path);
+        snprintf(path, sizeof(path), "%s/user-principal-mldsa.pem", vd);
+        pqcUser = load_cert(path);
+        pqcUntrusted = sk_X509_new_null();
+        if (pqcAgent != NULL && pqcUser != NULL && pqcUntrusted != NULL
+            && sk_X509_push(pqcUntrusted, pqcUser)) {
+            rc = AIC_verify_cert(pqcAgent, pqcUntrusted, &pqopt);
+            CHECK(rc == 1, "RequirePQC accepts fully ML-DSA chain");
+        } else {
+            CHECK(0, "load RequirePQC ML-DSA vector");
+        }
+        sk_X509_pop_free(pqcUntrusted, X509_free);
+        X509_free(pqcAgent);
+        X509_free(pqcUser);
+    }
+
+    /* PQC: pure ML-DSA and Composite ML-DSA (RFC 9881 / RFC 10073) */
+    {
+        static const struct {
+            const char *label;
+            const char *userfile;
+        } cases[] = {
+            { "mldsa44", "user-principal-mldsa44.pem" },
+            { "mldsa", "user-principal-mldsa.pem" },
+            { "mldsa87", "user-principal-mldsa87.pem" },
+            { "comp-MLDSA44-Ed25519-SHA512", "user-principal-comp-MLDSA44-Ed25519-SHA512.pem" },
+            { "comp-MLDSA65-Ed25519-SHA512", "user-principal-comp-MLDSA65-Ed25519-SHA512.pem" },
+            { "comp-MLDSA44-ECDSA-P256-SHA256", "user-principal-comp-MLDSA44-ECDSA-P256-SHA256.pem" },
+            { "comp-MLDSA65-ECDSA-P256-SHA512", "user-principal-comp-MLDSA65-ECDSA-P256-SHA512.pem" },
+            { "comp-MLDSA65-ECDSA-P384-SHA512", "user-principal-comp-MLDSA65-ECDSA-P384-SHA512.pem" },
+            { "comp-MLDSA87-ECDSA-P384-SHA512", "user-principal-comp-MLDSA87-ECDSA-P384-SHA512.pem" },
+            { "comp-MLDSA87-ECDSA-P521-SHA512", "user-principal-comp-MLDSA87-ECDSA-P521-SHA512.pem" },
+            { "comp-MLDSA87-Ed448-SHAKE256", "user-principal-comp-MLDSA87-Ed448-SHAKE256.pem" },
+            { "comp-MLDSA44-RSA2048-PSS-SHA256", "user-principal-comp-MLDSA44-RSA2048-PSS-SHA256.pem" },
+            { "comp-MLDSA65-RSA3072-PSS-SHA512", "user-principal-comp-MLDSA65-RSA3072-PSS-SHA512.pem" },
+            { "comp-MLDSA65-RSA4096-PSS-SHA512", "user-principal-comp-MLDSA65-RSA4096-PSS-SHA512.pem" },
+            { "comp-MLDSA87-RSA3072-PSS-SHA512", "user-principal-comp-MLDSA87-RSA3072-PSS-SHA512.pem" },
+            { "comp-MLDSA87-RSA4096-PSS-SHA512", "user-principal-comp-MLDSA87-RSA4096-PSS-SHA512.pem" },
+            { "comp-MLDSA44-RSA2048-PKCS15-SHA256", "user-principal-comp-MLDSA44-RSA2048-PKCS15-SHA256.pem" },
+            { "comp-MLDSA65-RSA3072-PKCS15-SHA512", "user-principal-comp-MLDSA65-RSA3072-PKCS15-SHA512.pem" },
+            { "comp-MLDSA65-RSA4096-PKCS15-SHA512", "user-principal-comp-MLDSA65-RSA4096-PKCS15-SHA512.pem" },
+            { "comp-MLDSA65-ECDSA-brainpoolP256r1-SHA512", "user-principal-comp-MLDSA65-ECDSA-brainpoolP256r1-SHA512.pem" },
+            { "comp-MLDSA87-ECDSA-brainpoolP384r1-SHA512", "user-principal-comp-MLDSA87-ECDSA-brainpoolP384r1-SHA512.pem" },
+        };
+        size_t ci;
+        for (ci = 0; ci < sizeof(cases) / sizeof(cases[0]); ci++) {
+            X509 *puser;
+            snprintf(path, sizeof(path), "%s/%s", vd, cases[ci].userfile);
+            puser = load_cert(path);
+            if (puser == NULL) {
+                printf("FAIL: load %s\n", cases[ci].userfile);
+                failures++;
+                continue;
+            }
+            check_pqc_case(vd, cases[ci].label, puser);
+            X509_free(puser);
+        }
+    }
+
+    /* PQC parameter validation: ML-DSA AlgorithmIdentifier with NULL params rejected. */
+    {
+        X509 *p = NULL;
+        AIC *paic;
+        snprintf(path, sizeof(path), "%s/aic-mldsa-params.pem", vd);
+        p = load_cert(path);
+        paic = p != NULL ? extract_aic(p, &crit) : NULL;
+        CHECK(paic != NULL && AIC_validate(paic, NULL) == 0,
+              "aic-mldsa-params rejected (parameters present)");
+        AIC_free(paic);
+        X509_free(p);
+    }
+
+    /* Composite PQC parameter validation. */
+    {
+        X509 *p = NULL;
+        AIC *paic;
+        snprintf(path, sizeof(path), "%s/aic-comp-MLDSA44-Ed25519-SHA512-params.pem", vd);
+        p = load_cert(path);
+        paic = p != NULL ? extract_aic(p, &crit) : NULL;
+        CHECK(paic != NULL && AIC_validate(paic, NULL) == 0,
+              "composite AIC rejected (parameters present)");
+        AIC_free(paic);
+        X509_free(p);
+    }
+
+    /* PQC X.509 certificate chain verification. */
+    check_chain(vd, "ca-mldsa.pem", "leaf-mldsa.pem",
+                "leaf-mldsa-tampered.pem", "ML-DSA");
+    check_chain(vd, "ca-comp-MLDSA44-Ed25519-SHA512.pem",
+                "leaf-comp-MLDSA44-Ed25519-SHA512.pem",
+                "leaf-comp-MLDSA44-Ed25519-SHA512-tampered.pem", "Composite ML-DSA");
+
+    /* PQC algorithm confusion: DA declares ML-DSA-44 but key/signature is ML-DSA-65. */
+    {
+        X509 *p = NULL, *a = NULL;
+        STACK_OF(X509) *st;
+        snprintf(path, sizeof(path), "%s/user-principal-mldsa.pem", vd);
+        p = load_cert(path);
+        snprintf(path, sizeof(path), "%s/aic-mldsa-wrongalg.pem", vd);
+        a = load_cert(path);
+        st = sk_X509_new_null();
+        if (p != NULL && a != NULL && st != NULL && sk_X509_push(st, p)) {
+            memset(&opts, 0, sizeof(opts));
+            opts.flags = AIC_VERIFY_CHECK_SPKI | AIC_VERIFY_VERIFY_DA;
+            rc = AIC_verify_cert(a, st, &opts);
+            CHECK(rc == 0, "aic-mldsa-wrongalg rejected (key/alg mismatch)");
+        } else {
+            CHECK(0, "load aic-mldsa-wrongalg vector");
+        }
+        sk_X509_pop_free(st, X509_free);
+        X509_free(p);
+        X509_free(a);
+    }
+
+    /* Low-level SPKI entry point on the pure ML-DSA vector. */
+    {
+        X509 *p = NULL, *a = NULL;
+        AIC *paic = NULL;
+        X509_PUBKEY *uspk = NULL, *aspk = NULL;
+        unsigned char *uspki = NULL, *aspki = NULL;
+        int uspki_len = 0, aspki_len = 0, daver = 0;
+        snprintf(path, sizeof(path), "%s/user-principal-mldsa.pem", vd);
+        p = load_cert(path);
+        snprintf(path, sizeof(path), "%s/aic-mldsa.pem", vd);
+        a = load_cert(path);
+        paic = a != NULL ? extract_aic(a, &crit) : NULL;
+        if (p != NULL && a != NULL && paic != NULL) {
+            uspk = X509_get_X509_PUBKEY(p);
+            aspk = X509_get_X509_PUBKEY(a);
+            if (uspk != NULL)
+                uspki_len = i2d_X509_PUBKEY(uspk, &uspki);
+            if (aspk != NULL)
+                aspki_len = i2d_X509_PUBKEY(aspk, &aspki);
+            rc = AIC_verify_da_spki(AIC_get_delegationAuthorization(paic),
+                                    paic->principalUid, paic,
+                                    uspki, (size_t)(uspki_len > 0 ? uspki_len : 0),
+                                    aspki, (size_t)(aspki_len > 0 ? aspki_len : 0),
+                                    &daver);
+            CHECK(rc == 1 && daver == 1, "AIC_verify_da_spki verifies ML-DSA DA");
+        } else {
+            CHECK(0, "load low-level ML-DSA vector");
+        }
+        OPENSSL_free(uspki);
+        OPENSSL_free(aspki);
+        AIC_free(paic);
+        X509_free(p);
+        X509_free(a);
+    }
+
 
     /* 4. JSON helper layer */
     CHECK(openaic_validate_capability_params("max-concurrent",

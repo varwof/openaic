@@ -1,0 +1,45 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * SPDX-FileCopyrightText: 2026 Jijie Wei (varwof) */
+
+#include "aick_nonce_file.h"
+
+#include <stdio.h>
+#include <string.h>
+
+int aick_nonce_file_check_add(const char *path, const char *nonce,
+                              char *reason, size_t rn) {
+    if (path == NULL || path[0] == '\0' || nonce == NULL || nonce[0] == '\0') {
+        if (reason && rn) snprintf(reason, rn, "nonce store: invalid argument");
+        return 1;
+    }
+    FILE *f = fopen(path, "a+");
+    if (f == NULL) {
+        if (reason && rn) snprintf(reason, rn, "nonce store: cannot open %s", path);
+        return 1;
+    }
+    rewind(f);
+    char line[1024];
+    while (fgets(line, sizeof line, f) != NULL) {
+        size_t n = strlen(line);
+        while (n > 0 && (line[n - 1] == '\n' || line[n - 1] == '\r'))
+            line[--n] = '\0';
+        if (strcmp(line, nonce) == 0) {
+            fclose(f);
+            if (reason && rn)
+                snprintf(reason, rn, "nonce replayed (first used earlier)");
+            return 1;
+        }
+    }
+    if (fseek(f, 0, SEEK_END) != 0 || fputs(nonce, f) == EOF ||
+        fputc('\n', f) == EOF || fflush(f) != 0) {
+        fclose(f);
+        if (reason && rn) snprintf(reason, rn, "nonce store: write failed");
+        return 1;
+    }
+    fclose(f);
+    return 0;
+}
+
+int aick_nonce_file_cb(const char *nonce, char *reason, size_t rn, void *ud) {
+    return aick_nonce_file_check_add((const char *)ud, nonce, reason, rn);
+}

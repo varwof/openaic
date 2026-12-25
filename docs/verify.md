@@ -55,11 +55,42 @@ dependencies:
 | rsassaPss + SHA-256 | `EVP_PKEY_CTX` with `RSA_PKCS1_PSS_PADDING`, saltlen = digest |
 | ecdsa-with-SHA256/384/512 | `EVP_DigestVerify`, ECDSA (ASN.1 signature) |
 | Ed25519 | `EVP_DigestVerify`, no digest (digest NULL) |
+| id-ml-dsa-44/65/87 | `EVP_DigestVerify`, one-shot, no digest; key parameter set must match OID and `AlgorithmIdentifier.parameters` must be absent |
+| Composite ML-DSA (RFC 10073) | ML-DSA component (label as ML-DSA context) + traditional component (RSA-PSS/PKCS1, ECDSA, Ed25519 or Ed448), strict AND; SPKI and signature OIDs must match; parameters absent |
 | others | rejected |
 
-The keyHash cross-check currently supports SHA-256 lengths; SHA-384/512/SM3
-length dispatch and `hashAlgo` parsing live in the libopenaic layer (later
-milestone).
+ML-DSA and Composite ML-DSA use OpenSSL 3.5's native ML-DSA provider; no
+cryptographic primitive is implemented by openaic. Composite ML-DSA principal
+keys are carried in X.509 SPKI, which OpenSSL 3.5 cannot decode to `EVP_PKEY`;
+`AIC_verify_cert()` therefore passes the principal's raw SPKI to
+`AIC_verify_da_spki()`. The lower-level `AIC_verify_da_ex()` accepts an
+`EVP_PKEY` and supports classical, Ed25519 and pure ML-DSA keys.
+
+Certificate-chain verification is also extended: `x509_vfy.c` routes the
+issuer signature check through `AIC_verify_x509_cert_signature()`, and
+`v3_purp.c` matches a Composite ML-DSA issuer SPKI with the subject's signature
+algorithm. This allows stock `X509_verify_cert()` / `openssl verify` to verify
+certificates signed by a Composite ML-DSA CA; the issuer SPKI is parsed from
+the certificate because OpenSSL cannot turn it into an `EVP_PKEY`.
+
+The keyHash cross-check dispatches on `principalUid.hashAlgo` (absent defaults
+to SHA-256) and supports SHA-256/384/512 and SHA3-256/384/512 with exact
+output-length checks; unsupported algorithms fail closed. For PQC certificates
+the hash is computed over the exact DER SubjectPublicKeyInfo carried by the
+certificate, including ML-DSA and Composite ML-DSA keys.
+
+Additional AIC -03 policy flags (all off by default):
+
+- `AIC_VERIFY_CHECK_SPIFFE` — when the end-entity certificate carries a SPIFFE
+  SAN URI, require `AIC.agentId` to be the final path segment (legacy exact
+  full-URI match is accepted).
+- `AIC_VERIFY_REQUIRE_PQC` — require the DA signature, the agent certificate's
+  outer signature and subject key, and the supplied principal certificate's
+  outer signature and subject key to all use ML-DSA or Composite ML-DSA.
+- `AIC_validate()` also enforces the AIC -03 single-level profile:
+  `DelegationDepthControl` (`chainDepth == 0`, 0..255, `chainDepth <= maxDepth`),
+  unknown critical extension rejection, exact `principalUid.keyHash` length,
+  requestedLifetime bounds and capability/constraint length limits.
 
 ## Off by default, explicitly enabled
 
@@ -95,11 +126,13 @@ The spec requires a 32-byte random nonce to prevent DA replay. Threat model:
 
 ## Security boundaries and non-goals
 
-- This hook does **not** modify OpenSSL's certificate-chain verification main
-  loop; AIC is "authorization evidence", not a trust anchor. If "some cert in
-  the chain must carry critical AIC" is required, the caller (e.g. a gateway /
-  proxy) calls `AIC_verify_cert` for the relevant position inside its callback
-  and decides.
+- The AIC extension hook is **off by default** and is "authorization
+  evidence", not a trust anchor. The patch does extend OpenSSL's chain
+  signature verification for Composite ML-DSA certificates
+  (`AIC_verify_x509_cert_signature()`), but it does not require AIC on a chain
+  position. If "some cert in the chain must carry critical AIC" is required,
+  the caller (e.g. a gateway / proxy) calls `AIC_verify_cert` for the relevant
+  position inside its callback and decides.
 - JSON validation of `parameters` is structural only (e.g. `max-concurrent`
   `{"max":N}`); no permission decisions are made here. Authorization is judged
   upstream using `FullID = schemeId:capabilityId`.

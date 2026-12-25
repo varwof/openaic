@@ -46,13 +46,14 @@ DECLARE_ASN1_FUNCTIONS(AIC_REASON)
 /*
  * AIC_AGENTKEYBINDING — DA version 2 agent SPKI binding (types v0.6.0).
  * ASN.1 SEQUENCE {
- *   keyHash  OCTET STRING (SIZE(1..64)),
+ *   keyHash  OCTET STRING (SIZE(32)),
  *   hashAlgo [0] EXPLICIT AlgorithmIdentifier OPTIONAL
  * }
- * keyHash = hashAlgo(agent SPKI DER); hashAlgo defaults to SHA-256 when
- * omitted. Present only inside DelegationAuthTBS [1] for DA version 2 —
- * it binds the delegation to the agent key actually being certified,
- * closing the "swap a different agent key under the same DA" attack.
+ * AIC -03 requires hashAlgo to be explicitly SHA-256 and keyHash to be
+ * exactly 32 bytes; omitted or other algorithms fail closed. Present only
+ * inside DelegationAuthTBS [1] for DA version 2 — it binds the delegation to
+ * the agent key actually being certified, closing the "swap a different
+ * agent key under the same DA" attack.
  */
 typedef struct AIC_AGENTKEYBINDING_st {
     ASN1_OCTET_STRING *keyHash;
@@ -130,6 +131,7 @@ typedef struct AIC_EXTFIELD_st {
 } AIC_EXTFIELD;
 
 DECLARE_ASN1_FUNCTIONS(AIC_EXTFIELD)
+DEFINE_STACK_OF(AIC_EXTFIELD)
 
 /*
  * AIC — the X.509v3 extension ASN.1 structure.
@@ -165,6 +167,11 @@ DECLARE_ASN1_FUNCTIONS(AIC)
  * non-NULL). Does NOT verify signatures — see aic_verify.h for that.
  */
 int AIC_validate(const AIC *aic, const char **perr);
+
+/* True when obj is a pure ML-DSA (RFC 9881) or Composite ML-DSA (RFC 10073)
+ * signature algorithm OID. Used by AIC_validate to require absent
+ * AlgorithmIdentifier parameters. */
+int AIC_is_pqc_signature_oid(const ASN1_OBJECT *obj);
 
 /* Convenience accessors (safe on NULL/absent). */
 const AIC_PRINCIPALUID *AIC_get_principalUid(const AIC *aic);

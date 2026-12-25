@@ -68,6 +68,32 @@ static void test_dispatch(void)
           "empty params acceptable");
 }
 
+static void test_container(void)
+{
+    CHECK(openaic_params_is_container(NULL, 0) == 1, "empty params container ok");
+    CHECK(openaic_params_is_container((const unsigned char *)"{\"a\":1}", 7) == 1,
+          "object is container");
+    CHECK(openaic_params_is_container((const unsigned char *)"[1,2]", 5) == 1,
+          "array is container");
+    CHECK(openaic_params_is_container((const unsigned char *)"123", 3) == 0,
+          "bare number rejected");
+    CHECK(openaic_params_is_container((const unsigned char *)"true", 4) == 0,
+          "bare bool rejected");
+    CHECK(openaic_params_is_container((const unsigned char *)"\"x\"", 3) == 0,
+          "bare string rejected");
+    CHECK(openaic_params_is_container((const unsigned char *)"not json", 8) == 0,
+          "invalid json rejected");
+    CHECK(openaic_validate_capability_params("any-cap",
+          (const unsigned char *)"123", 3) == 0,
+          "dispatch rejects scalar params");
+    CHECK(openaic_validate_constraint_params("max-concurrent",
+          (const unsigned char *)"{\"max\":4}", 9) == 1,
+          "constraint max-concurrent valid");
+    CHECK(openaic_validate_constraint_params("x",
+          (const unsigned char *)"123", 3) == 0,
+          "constraint scalar rejected");
+}
+
 static void test_constraint_scheme(void)
 {
     CHECK(openaic_validate_constraint_scheme("constraint") == 1, "scheme constraint");
@@ -95,6 +121,7 @@ int main(void)
     test_pretty();
     test_max_concurrent();
     test_dispatch();
+    test_container();
     test_constraint_scheme();
     test_params_from_json();
     printf("%s: %d failure(s)\n", failures == 0 ? "PASS" : "FAIL", failures);

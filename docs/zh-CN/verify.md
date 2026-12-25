@@ -2,7 +2,7 @@
 
 
 **EN:** AIC verification semantics — layered design, `AIC_verify_cert` flow,
-signature-algorithm dispatch (ECDSA/RSA-PSS/Ed25519), anti-replay, and
+signature-algorithm dispatch (ECDSA/RSA-PSS/Ed25519/ML-DSA/Composite ML-DSA), anti-replay, and
 security boundaries (off by default; stock OpenSSL verification unchanged).
 
 ## 分层原则
@@ -54,10 +54,37 @@ openaic 刻意把"扩展表示"与"JSON 语义"分开，使 libcrypto 补丁尽�
 | rsassaPss + SHA-256 | `EVP_PKEY_CTX` 设 `RSA_PKCS1_PSS_PADDING`，saltlen = digest |
 | ecdsa-with-SHA256/384/512 | `EVP_DigestVerify`，ECDSA（ASN.1 签名） |
 | Ed25519 | `EVP_DigestVerify`，无摘要（digest NULL） |
+| id-ml-dsa-44/65/87 | `EVP_DigestVerify`，一次性验签、无摘要；密钥参数集必须与 OID 匹配，`AlgorithmIdentifier.parameters` 必须缺失 |
+| Composite ML-DSA（RFC 10073） | ML-DSA 分量（label 作为 ML-DSA context）+ 传统分量（RSA-PSS/PKCS1、ECDSA、Ed25519 或 Ed448），严格 AND；SPKI 与签名 OID 必须一致，parameters 缺失 |
 | 其他 | 拒绝 |
 
-keyHash 交叉校验目前支持 SHA-256 长度；SHA-384/512/SM3 的长度分派与
-`hashAlgo` 解析位于 libopenaic 层（后续里程碑补全）。
+ML-DSA 与 Composite ML-DSA 使用 OpenSSL 3.5 原生 ML-DSA provider，openaic
+不自行实现密码原语。Composite ML-DSA 主体公钥位于 X.509 SPKI，OpenSSL 3.5
+无法将其解码为 `EVP_PKEY`；因此 `AIC_verify_cert()` 把主体原始 SPKI 传给
+`AIC_verify_da_spki()`。较低层 `AIC_verify_da_ex()` 接受 `EVP_PKEY`，支持
+classical、Ed25519 与纯 ML-DSA。
+
+证书链验证也已扩展：`x509_vfy.c` 把签发者签名检查路由到
+`AIC_verify_x509_cert_signature()`，`v3_purp.c` 将 Composite ML-DSA 签发者
+SPKI 与主体签名算法匹配。因此 stock `X509_verify_cert()` / `openssl verify`
+可以验证由 Composite ML-DSA CA 签发的证书；签发者 SPKI 直接从证书解析，
+因为 OpenSSL 无法将其转换为 `EVP_PKEY`。
+
+keyHash 交叉校验按 `principalUid.hashAlgo` 分派（省略默认 SHA-256），支持
+SHA-256/384/512 与 SHA3-256/384/512 并校验精确输出长度；未知算法 fail-closed。
+对 PQC 证书，哈希直接覆盖证书携带的 DER SubjectPublicKeyInfo（包括 ML-DSA 与
+Composite ML-DSA 公钥）。
+
+以下 AIC -03 策略开关均默认关闭：
+
+- `AIC_VERIFY_CHECK_SPIFFE`：终端证书带 SPIFFE SAN URI 时，要求
+  `AIC.agentId` 等于 URI 最后一段（兼容旧版完整 URI 精确匹配）。
+- `AIC_VERIFY_REQUIRE_PQC`：要求 DA 签名、终端证书外层签名与 subject key、
+  提供的 principal 证书外层签名与 subject key 均为 ML-DSA 或 Composite ML-DSA。
+- `AIC_validate()` 同时执行 AIC -03 单层 profile：`DelegationDepthControl`
+  （`chainDepth == 0`、0..255、`chainDepth <= maxDepth`）、未知 critical 扩展
+  拒绝、`principalUid.keyHash` 精确长度、requestedLifetime 边界及 capability /
+  constraint 长度限制。
 
 ## 默认关闭、显式启用
 
@@ -95,8 +122,10 @@ int rc = AIC_verify_cert(agent_cert, untrusted, &opts);
 
 ## 安全边界与不做的事
 
-- 本钩子**不**修改 OpenSSL 的证书链验证主循环；AIC 是"授权证据"，不是
-  信任锚。若需要"链上某证书强制 AIC-critical"，由调用方（如网关/代理）
+- AIC 扩展钩子**默认关闭**，它是"授权证据"，不是信任锚。补丁确实为
+  Composite ML-DSA 证书扩展了 OpenSSL 的链签名验证
+  （`AIC_verify_x509_cert_signature()`），但不会要求链上某个位置必须有 AIC。
+  若需要"链上某证书强制 AIC-critical"，由调用方（如网关/代理）
   在回调里对对应位置证书调用 `AIC_verify_cert` 决定。
 - `parameters` 的 JSON 校验只做**结构**校验（max-concurrent 的 `{"max":N}`），
   不做权限决策；权限判定由上层依据 `FullID = schemeId:capabilityId` 执行。

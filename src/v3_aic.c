@@ -15,6 +15,7 @@
  */
 
 #include <string.h>
+#include <openssl/asn1.h>
 #include <openssl/bio.h>
 #include <openssl/crypto.h>
 #include <openssl/err.h>
@@ -108,6 +109,164 @@ const STACK_OF(AIC_CAPABILITY) *AIC_get_capabilities(const AIC *aic)
 const AIC_DELEGATIONAUTH *AIC_get_delegationAuthorization(const AIC *aic)
 {
     return aic == NULL ? NULL : aic->delegationAuthorization;
+}
+
+/*
+ * ── AIC -03 semantic helpers ──────────────────────────────────────────────
+ */
+
+#define AIC_OID_PA          "1.3.6.1.4.1.66257.1.2"
+#define AIC_OID_MARKET      "1.3.6.1.4.1.66257.3.1"
+#define AIC_OID_DDC         "1.3.6.1.4.1.66257.1.1.4"
+
+static int aic_oid_is(const ASN1_OBJECT *obj, const char *oid)
+{
+    char buf[128];
+    int n;
+    if (obj == NULL || oid == NULL)
+        return 0;
+    n = OBJ_obj2txt(buf, sizeof(buf), obj, 1);
+    return n > 0 && (size_t)n < sizeof(buf) && strcmp(buf, oid) == 0;
+}
+
+static int aic_is_known_extension(const ASN1_OBJECT *obj)
+{
+    return aic_oid_is(obj, AIC_OID_PA) || aic_oid_is(obj, AIC_OID_MARKET)
+        || aic_oid_is(obj, AIC_OID_DDC);
+}
+
+static int aic_utf8_is(const ASN1_UTF8STRING *s, const char *lit)
+{
+    int len = ASN1_STRING_length(s);
+    size_t llen = strlen(lit);
+    if (s == NULL || len < 0 || (size_t)len != llen)
+        return 0;
+    return llen == 0 || CRYPTO_memcmp(ASN1_STRING_get0_data(s), lit, llen) == 0;
+}
+
+/* Map a principalUid hashAlgo OID to its output length; absent defaults to
+ * SHA-256 (matching types.HashAlgoOID).  Unsupported algorithms fail closed. */
+static int aic_hash_algo_len(const X509_ALGOR *alg, int *want)
+{
+    const ASN1_OBJECT *oid;
+    if (alg == NULL || alg->algorithm == NULL) {
+        *want = 32;
+        return 1;
+    }
+    oid = alg->algorithm;
+    if (aic_oid_is(oid, "2.16.840.1.101.3.4.2.1")
+        || aic_oid_is(oid, "2.16.840.1.101.3.4.2.8")) {
+        *want = 32;
+        return 1;
+    }
+    if (aic_oid_is(oid, "2.16.840.1.101.3.4.2.2")
+        || aic_oid_is(oid, "2.16.840.1.101.3.4.2.9")) {
+        *want = 48;
+        return 1;
+    }
+    if (aic_oid_is(oid, "2.16.840.1.101.3.4.2.3")
+        || aic_oid_is(oid, "2.16.840.1.101.3.4.2.10")) {
+        *want = 64;
+        return 1;
+    }
+    return 0;
+}
+
+/* DelegationDepthControl ::= SEQUENCE { chainDepth INTEGER, maxDepth INTEGER } */
+static int aic_parse_ddc(const ASN1_OCTET_STRING *value, long *chain_depth,
+                         long *max_depth)
+{
+    const unsigned char *p, *end, *seq_end;
+    long len;
+    int tag, xclass, ret;
+    ASN1_INTEGER *a = NULL, *b = NULL;
+
+    if (value == NULL || value->data == NULL || value->length <= 0)
+        return 0;
+    p = value->data;
+    end = p + value->length;
+    ret = ASN1_get_object(&p, &len, &tag, &xclass, value->length);
+    if ((ret & 0x80) != 0 || (ret & 0x01) != 0
+        || xclass != V_ASN1_UNIVERSAL || tag != V_ASN1_SEQUENCE
+        || len < 0 || p + len != end)
+        return 0;
+    seq_end = p + len;
+    if (p == seq_end)
+        return 0;
+    a = d2i_ASN1_INTEGER(NULL, &p, (long)(seq_end - p));
+    if (a == NULL || p == seq_end) {
+        ASN1_INTEGER_free(a);
+        return 0;
+    }
+    b = d2i_ASN1_INTEGER(NULL, &p, (long)(seq_end - p));
+    if (b == NULL || p != seq_end) {
+        ASN1_INTEGER_free(a);
+        ASN1_INTEGER_free(b);
+        return 0;
+    }
+    *chain_depth = ASN1_INTEGER_get(a);
+    *max_depth = ASN1_INTEGER_get(b);
+    ASN1_INTEGER_free(a);
+    ASN1_INTEGER_free(b);
+    return 1;
+}
+
+static int aic_validate_caps(const STACK_OF(AIC_CAPABILITY) *caps,
+                             int is_constraint, const char **perr)
+{
+    int i, n = caps == NULL ? 0 : sk_AIC_CAPABILITY_num(caps);
+
+    for (i = 0; i < n; i++) {
+        AIC_CAPABILITY *c = sk_AIC_CAPABILITY_value(caps, i);
+        int sl, cl, pl;
+        if (c == NULL || c->schemeId == NULL || c->capabilityId == NULL) {
+            if (perr != NULL)
+                *perr = is_constraint ? "authorizationConstraints entry incomplete"
+                                      : "capabilities entry incomplete";
+            return 0;
+        }
+        sl = ASN1_STRING_length(c->schemeId);
+        cl = ASN1_STRING_length(c->capabilityId);
+        pl = c->parameters == NULL ? 0 : ASN1_STRING_length(c->parameters);
+        if (sl < 1 || sl > 128) {
+            if (perr != NULL)
+                *perr = is_constraint ? "authorizationConstraints schemeId length must be 1..128"
+                                      : "capability schemeId length must be 1..128";
+            return 0;
+        }
+        if (cl < 1 || cl > 256) {
+            if (perr != NULL)
+                *perr = is_constraint ? "authorizationConstraints capabilityId length must be 1..256"
+                                      : "capability capabilityId length must be 1..256";
+            return 0;
+        }
+        if (is_constraint) {
+            if (!aic_utf8_is(c->schemeId, "constraint")
+                && !aic_utf8_is(c->schemeId, "constraint-v1")
+                && !aic_utf8_is(c->schemeId, "varwof/constraint-v1")) {
+                if (perr != NULL)
+                    *perr = "authorizationConstraints schemeId must be constraint, constraint-v1, or varwof/constraint-v1";
+                return 0;
+            }
+            if (pl > 512) {
+                if (perr != NULL)
+                    *perr = "authorizationConstraints parameters length must be 0..512";
+                return 0;
+            }
+        } else {
+            if (aic_utf8_is(c->schemeId, "varwof/constraint-v1")) {
+                if (perr != NULL)
+                    *perr = "constraint scheme forbidden in capabilities";
+                return 0;
+            }
+            if (pl > 4096) {
+                if (perr != NULL)
+                    *perr = "capability parameters length must be 0..4096";
+                return 0;
+            }
+        }
+    }
+    return 1;
 }
 
 /*
@@ -310,9 +469,18 @@ int AIC_validate(const AIC *aic, const char **perr)
             return 0;
         }
     }
-    if (aic->agentId == NULL || ASN1_STRING_length(aic->agentId) == 0) {
-        if (perr != NULL) *perr = "AIC agentId is required";
+    if (aic->agentId == NULL || ASN1_STRING_length(aic->agentId) < 1
+        || ASN1_STRING_length(aic->agentId) > 256) {
+        if (perr != NULL) *perr = "AIC agentId length must be 1..256";
         return 0;
+    }
+    if (aic->delegationMode != NULL) {
+        long dm = ASN1_INTEGER_get(aic->delegationMode);
+        if (dm != AIC_DELEGATION_AUTHORIZED
+            && dm != AIC_DELEGATION_REPRESENTATIVE) {
+            if (perr != NULL) *perr = "AIC delegationMode must be 0 or 1";
+            return 0;
+        }
     }
     if (aic->principalUid == NULL) {
         if (perr != NULL) *perr = "AIC principalUid is required";
@@ -335,8 +503,15 @@ int AIC_validate(const AIC *aic, const char **perr)
             if (perr != NULL) *perr = "principalUid.identifier length must be 1..256";
             return 0;
         }
-        if (kl < 1 || kl > 64) {
-            if (perr != NULL) *perr = "principalUid.keyHash length must be 1..64";
+        int want_hash = 32;
+        if (!aic_hash_algo_len(aic->principalUid->hashAlgo, &want_hash)) {
+            if (perr != NULL)
+                *perr = "principalUid.hashAlgo unsupported keyHash algorithm";
+            return 0;
+        }
+        if (kl != want_hash) {
+            if (perr != NULL)
+                *perr = "principalUid.keyHash length does not match hashAlgo output length";
             return 0;
         }
     }
@@ -375,9 +550,36 @@ int AIC_validate(const AIC *aic, const char **perr)
         if (perr != NULL) *perr = "delegationAuth signature incomplete";
         return 0;
     }
+    if (aic->delegationAuthorization->signatureAlgorithm->algorithm != NULL
+        && AIC_is_pqc_signature_oid(
+               aic->delegationAuthorization->signatureAlgorithm->algorithm)) {
+        const ASN1_OBJECT *sigobj = NULL;
+        int sigptype = V_ASN1_UNDEF;
+        X509_ALGOR_get0(&sigobj, &sigptype, NULL,
+                        aic->delegationAuthorization->signatureAlgorithm);
+        if (sigptype != V_ASN1_UNDEF) {
+            if (perr != NULL)
+                *perr = "delegationAuth signatureAlgorithm parameters must be absent for PQC";
+            return 0;
+        }
+    }
     if (aic->delegationAuthorization->timestamp == NULL) {
         if (perr != NULL) *perr = "delegationAuth.timestamp is required";
         return 0;
+    }
+    if (aic->delegationAuthorization->requestedLifetime == NULL) {
+        if (perr != NULL) *perr = "delegationAuth.requestedLifetime is required";
+        return 0;
+    } else {
+        long lifetime = ASN1_INTEGER_get(
+            aic->delegationAuthorization->requestedLifetime);
+        if (lifetime == 0)
+            lifetime = 3600;
+        if (lifetime < 1 || lifetime > 86400) {
+            if (perr != NULL)
+                *perr = "delegationAuth.requestedLifetime must be 1..86400";
+            return 0;
+        }
     }
     n = aic->capabilities == NULL ? 0 : sk_AIC_CAPABILITY_num(aic->capabilities);
     if (n > AIC_MAX_CAPABILITIES) {
@@ -391,27 +593,56 @@ int AIC_validate(const AIC *aic, const char **perr)
             if (perr != NULL) *perr = "authorizationConstraints count exceeds max 32";
             return 0;
         }
-        for (i = 0; i < nc; i++) {
-            AIC_CAPABILITY *c = sk_AIC_CAPABILITY_value(aic->authorizationConstraints, i);
-            const char *sid = c->schemeId == NULL ? "" :
-                (const char *)ASN1_STRING_get0_data(c->schemeId);
-            if (strcmp(sid, "constraint") != 0 && strcmp(sid, "constraint-v1") != 0) {
-                if (perr != NULL) *perr = "authorizationConstraints schemeId must be constraint or constraint-v1";
-                return 0;
-            }
-        }
-        for (i = 0; i < n; i++) {
-            AIC_CAPABILITY *c = sk_AIC_CAPABILITY_value(aic->capabilities, i);
-            const char *sid = c->schemeId == NULL ? "" :
-                (const char *)ASN1_STRING_get0_data(c->schemeId);
-            if (strcmp(sid, "constraint") == 0 || strcmp(sid, "constraint-v1") == 0) {
-                if (perr != NULL) *perr = "constraint scheme forbidden in capabilities";
-                return 0;
-            }
-        }
         if (n == 0 && nc == 0) {
             if (perr != NULL) *perr = "capabilities and authorizationConstraints must not both be empty";
             return 0;
+        }
+        if (!aic_validate_caps(aic->capabilities, 0, perr))
+            return 0;
+        if (!aic_validate_caps(aic->authorizationConstraints, 1, perr))
+            return 0;
+    }
+    {
+        int ne = aic->extensions == NULL ? 0 : sk_AIC_EXTFIELD_num(aic->extensions);
+        if (ne > 32) {
+            if (perr != NULL) *perr = "extensions count exceeds max 32";
+            return 0;
+        }
+        for (i = 0; i < ne; i++) {
+            AIC_EXTFIELD *ext = sk_AIC_EXTFIELD_value(aic->extensions, i);
+            if (ext == NULL || ext->extnID == NULL || ext->extnValue == NULL) {
+                if (perr != NULL) *perr = "extensions entry incomplete";
+                return 0;
+            }
+            if (ext->critical && !aic_is_known_extension(ext->extnID)) {
+                if (perr != NULL)
+                    *perr = "extensions has unknown critical OID";
+                return 0;
+            }
+            if (aic_oid_is(ext->extnID, AIC_OID_DDC)) {
+                long chain_depth = 0, max_depth = 0;
+                if (!aic_parse_ddc(ext->extnValue, &chain_depth, &max_depth)) {
+                    if (perr != NULL)
+                        *perr = "DelegationDepthControl malformed";
+                    return 0;
+                }
+                if (chain_depth < 0 || chain_depth > 255
+                    || max_depth < 0 || max_depth > 255) {
+                    if (perr != NULL)
+                        *perr = "DelegationDepthControl chainDepth/maxDepth out of range";
+                    return 0;
+                }
+                if (chain_depth != 0) {
+                    if (perr != NULL)
+                        *perr = "DelegationDepthControl chainDepth not supported: single-level delegation only";
+                    return 0;
+                }
+                if (chain_depth > max_depth) {
+                    if (perr != NULL)
+                        *perr = "DelegationDepthControl chainDepth exceeds maxDepth";
+                    return 0;
+                }
+            }
         }
     }
     return 1;

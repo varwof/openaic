@@ -116,10 +116,9 @@ index 06fe6f4..327a59e 100644
 +1 3 6 1 4 1 66257 1 1 : aic : AIC
 diff --git a/crypto/x509/aic_verify.c b/crypto/x509/aic_verify.c
 new file mode 100644
-index 0000000..84d73ce
 --- /dev/null
 +++ b/crypto/x509/aic_verify.c
-@@ -0,0 +1,490 @@
+@@ -0,0 +1,1494 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Jijie Wei (varwof)
 + * SPDX-License-Identifier: Apache-2.0
@@ -133,10 +132,17 @@ index 0000000..84d73ce
 + */
 +
 +#include <string.h>
++#include <openssl/asn1.h>
++#include <openssl/core_names.h>
++#include <openssl/crypto.h>
 +#include <openssl/err.h>
 +#include <openssl/evp.h>
 +#include <openssl/objects.h>
++#include <openssl/params.h>
++#include <openssl/rsa.h>
 +#include <openssl/sha.h>
++#include <openssl/x509.h>
++#include <openssl/x509v3.h>
 +#include <openssl/x509_vfy.h>
 +
 +#include "v3_aic.h"
@@ -145,7 +151,9 @@ index 0000000..84d73ce
 +/*
 + * ── DelegationAuthTBS reconstruction ──────────────────────────────────────
 + *
-+ * Mirrors types.DelegationAuthTBS exactly (order + tags):
++ * Mirrors types.DelegationAuthTBS exactly (order + tags). DA version 2
++ * (v0.6.0) appends a trailing agentKeyBinding [1] EXPLICIT binding the
++ * delegation to the agent's SPKI (keyHash = SHA-256(SPKI)):
 + *   SEQUENCE {
 + *     version                  INTEGER DEFAULT 1,
 + *     agentId                  UTF8String,
@@ -156,7 +164,11 @@ index 0000000..84d73ce
 + *     authorizationConstraints [0] EXPLICIT SEQUENCE OF Capability OPTIONAL,
 + *     requestedLifetime        INTEGER DEFAULT 0,
 + *     timestamp                GeneralizedTime,
-+ *     nonce                    OCTET STRING
++ *     nonce                    OCTET STRING,
++ *     agentKeyBinding          [1] EXPLICIT SEQUENCE {
++ *                                keyHash  OCTET STRING (SIZE(1..64)),
++ *                                hashAlgo [0] EXPLICIT AlgorithmIdentifier OPTIONAL
++ *                              } OPTIONAL
 + *   }
 + */
 +
@@ -171,6 +183,7 @@ index 0000000..84d73ce
 +    ASN1_INTEGER *requestedLifetime;
 +    ASN1_GENERALIZEDTIME *timestamp;
 +    ASN1_OCTET_STRING *nonce;
++    AIC_AGENTKEYBINDING *agentKeyBinding;
 +} AIC_DATBS;
 +
 +ASN1_SEQUENCE(AIC_DATBS) = {
@@ -184,21 +197,29 @@ index 0000000..84d73ce
 +                             AIC_CAPABILITY, 0),
 +    ASN1_SIMPLE(AIC_DATBS, requestedLifetime, ASN1_INTEGER),
 +    ASN1_SIMPLE(AIC_DATBS, timestamp, ASN1_GENERALIZEDTIME),
-+    ASN1_SIMPLE(AIC_DATBS, nonce, ASN1_OCTET_STRING)
++    ASN1_SIMPLE(AIC_DATBS, nonce, ASN1_OCTET_STRING),
++    ASN1_EXP_OPT(AIC_DATBS, agentKeyBinding, AIC_AGENTKEYBINDING, 1)
 +} static_ASN1_SEQUENCE_END(AIC_DATBS)
 +
 +DECLARE_ASN1_FUNCTIONS(AIC_DATBS)
 +IMPLEMENT_ASN1_FUNCTIONS(AIC_DATBS)
 +
 +static AIC_DATBS *aic_build_tbs(const AIC *aic,
-+                                const AIC_DELEGATIONAUTH *da)
++                                const AIC_DELEGATIONAUTH *da,
++                                int da_version,
++                                const unsigned char *agentSPKI,
++                                size_t agentSPKILen)
 +{
 +    AIC_DATBS *tbs = AIC_DATBS_new();
 +    int i;
 +    if (tbs == NULL)
 +        return NULL;
-+    if (aic->version != NULL && !ASN1_INTEGER_set(tbs->version,
-+                                                  ASN1_INTEGER_get(aic->version)))
++    if (da_version != 1 && da_version != 2)
++        goto err;
++    /* The TBS version is explicit (matches Go: version is always emitted).
++     * DA v2 differs from v1 only in the version value and the trailing
++     * AgentKeyBinding. */
++    if (!ASN1_INTEGER_set(tbs->version, da_version))
 +        goto err;
 +    if (aic->agentId != NULL && !ASN1_STRING_copy(tbs->agentId, aic->agentId))
 +        goto err;
@@ -261,10 +282,186 @@ index 0000000..84d73ce
 +                                                    da->nonce->data,
 +                                                    da->nonce->length))
 +        goto err;
++
++    if (da_version == 2) {
++        unsigned char md[SHA256_DIGEST_LENGTH];
++        /* Fail-closed: a v2 TBS without the agent SPKI cannot be rebuilt. */
++        if (agentSPKI == NULL || agentSPKILen == 0)
++            goto err;
++        tbs->agentKeyBinding = AIC_AGENTKEYBINDING_new();
++        if (tbs->agentKeyBinding == NULL)
++            goto err;
++        tbs->agentKeyBinding->keyHash = ASN1_OCTET_STRING_new();
++        if (tbs->agentKeyBinding->keyHash == NULL)
++            goto err;
++        SHA256(agentSPKI, agentSPKILen, md);
++        if (!ASN1_OCTET_STRING_set(tbs->agentKeyBinding->keyHash,
++                                   md, SHA256_DIGEST_LENGTH))
++            goto err;
++        /* hashAlgo is always emitted (matches Go MakeAgentKeyBinding which
++         * sets it even for the SHA-256 default), as a bare SEQUENCE { OID }
++         * with no NULL parameters so the TBS DER is byte-identical. */
++        tbs->agentKeyBinding->hashAlgo = X509_ALGOR_new();
++        if (tbs->agentKeyBinding->hashAlgo == NULL)
++            goto err;
++        X509_ALGOR_set0(tbs->agentKeyBinding->hashAlgo,
++                        OBJ_nid2obj(NID_sha256), V_ASN1_UNDEF, NULL);
++    }
 +    return tbs;
 + err:
 +    AIC_DATBS_free(tbs);
 +    return NULL;
++}
++
++/*
++ * ── PQC signature OIDs (ML-DSA / Composite ML-DSA) ────────────────────────
++ */
++
++#define AIC_COMPOSITE_PREFIX "CompositeAlgorithmSignatures2025"
++
++enum aic_trad_kind {
++    AIC_TRAD_RSA_PSS,
++    AIC_TRAD_RSA_PKCS15,
++    AIC_TRAD_ECDSA,
++    AIC_TRAD_ED25519,
++    AIC_TRAD_ED448
++};
++
++typedef struct aic_composite_spec {
++    const char *oid;
++    const char *label;
++    int mldsa_nid;
++    const char *ph;
++    enum aic_trad_kind trad;
++    int rsa_bits;
++    int trad_hash_nid;
++    const char *curve_oid;
++} AIC_COMPOSITE_SPEC;
++
++static const AIC_COMPOSITE_SPEC aic_composite_specs[] = {
++    { "1.3.6.1.5.5.7.6.37", "COMPSIG-MLDSA44-RSA2048-PSS-SHA256",
++      NID_ML_DSA_44, "SHA256", AIC_TRAD_RSA_PSS, 2048, NID_sha256, NULL },
++    { "1.3.6.1.5.5.7.6.38", "COMPSIG-MLDSA44-RSA2048-PKCS15-SHA256",
++      NID_ML_DSA_44, "SHA256", AIC_TRAD_RSA_PKCS15, 2048, NID_sha256, NULL },
++    { "1.3.6.1.5.5.7.6.39", "COMPSIG-MLDSA44-Ed25519-SHA512",
++      NID_ML_DSA_44, "SHA512", AIC_TRAD_ED25519, 0, 0, NULL },
++    { "1.3.6.1.5.5.7.6.40", "COMPSIG-MLDSA44-ECDSA-P256-SHA256",
++      NID_ML_DSA_44, "SHA256", AIC_TRAD_ECDSA, 0, NID_sha256,
++      "1.2.840.10045.3.1.7" },
++    { "1.3.6.1.5.5.7.6.41", "COMPSIG-MLDSA65-RSA3072-PSS-SHA512",
++      NID_ML_DSA_65, "SHA512", AIC_TRAD_RSA_PSS, 3072, NID_sha256, NULL },
++    { "1.3.6.1.5.5.7.6.42", "COMPSIG-MLDSA65-RSA3072-PKCS15-SHA512",
++      NID_ML_DSA_65, "SHA512", AIC_TRAD_RSA_PKCS15, 3072, NID_sha256, NULL },
++    { "1.3.6.1.5.5.7.6.43", "COMPSIG-MLDSA65-RSA4096-PSS-SHA512",
++      NID_ML_DSA_65, "SHA512", AIC_TRAD_RSA_PSS, 4096, NID_sha384, NULL },
++    { "1.3.6.1.5.5.7.6.44", "COMPSIG-MLDSA65-RSA4096-PKCS15-SHA512",
++      NID_ML_DSA_65, "SHA512", AIC_TRAD_RSA_PKCS15, 4096, NID_sha384, NULL },
++    { "1.3.6.1.5.5.7.6.45", "COMPSIG-MLDSA65-ECDSA-P256-SHA512",
++      NID_ML_DSA_65, "SHA512", AIC_TRAD_ECDSA, 0, NID_sha256,
++      "1.2.840.10045.3.1.7" },
++    { "1.3.6.1.5.5.7.6.46", "COMPSIG-MLDSA65-ECDSA-P384-SHA512",
++      NID_ML_DSA_65, "SHA512", AIC_TRAD_ECDSA, 0, NID_sha384,
++      "1.3.132.0.34" },
++    { "1.3.6.1.5.5.7.6.47", "COMPSIG-MLDSA65-ECDSA-BP256-SHA512",
++      NID_ML_DSA_65, "SHA512", AIC_TRAD_ECDSA, 0, NID_sha256,
++      "1.3.36.3.3.2.8.1.1.7" },
++    { "1.3.6.1.5.5.7.6.48", "COMPSIG-MLDSA65-Ed25519-SHA512",
++      NID_ML_DSA_65, "SHA512", AIC_TRAD_ED25519, 0, 0, NULL },
++    { "1.3.6.1.5.5.7.6.49", "COMPSIG-MLDSA87-ECDSA-P384-SHA512",
++      NID_ML_DSA_87, "SHA512", AIC_TRAD_ECDSA, 0, NID_sha384,
++      "1.3.132.0.34" },
++    { "1.3.6.1.5.5.7.6.50", "COMPSIG-MLDSA87-ECDSA-BP384-SHA512",
++      NID_ML_DSA_87, "SHA512", AIC_TRAD_ECDSA, 0, NID_sha384,
++      "1.3.36.3.3.2.8.1.1.11" },
++    { "1.3.6.1.5.5.7.6.51", "COMPSIG-MLDSA87-Ed448-SHAKE256",
++      NID_ML_DSA_87, "SHAKE256", AIC_TRAD_ED448, 0, 0, NULL },
++    { "1.3.6.1.5.5.7.6.52", "COMPSIG-MLDSA87-RSA3072-PSS-SHA512",
++      NID_ML_DSA_87, "SHA512", AIC_TRAD_RSA_PSS, 3072, NID_sha256, NULL },
++    { "1.3.6.1.5.5.7.6.53", "COMPSIG-MLDSA87-RSA4096-PSS-SHA512",
++      NID_ML_DSA_87, "SHA512", AIC_TRAD_RSA_PSS, 4096, NID_sha384, NULL },
++    { "1.3.6.1.5.5.7.6.54", "COMPSIG-MLDSA87-ECDSA-P521-SHA512",
++      NID_ML_DSA_87, "SHA512", AIC_TRAD_ECDSA, 0, NID_sha512,
++      "1.3.132.0.35" }
++};
++
++static int aic_oid_eq_str(const ASN1_OBJECT *obj, const char *oid)
++{
++    char buf[128];
++    int n;
++
++    if (obj == NULL || oid == NULL)
++        return 0;
++    n = OBJ_obj2txt(buf, sizeof(buf), obj, 1);
++    return n > 0 && (size_t)n < sizeof(buf) && strcmp(buf, oid) == 0;
++}
++
++static const AIC_COMPOSITE_SPEC *aic_composite_spec_find(const ASN1_OBJECT *obj)
++{
++    size_t i;
++
++    if (obj == NULL)
++        return NULL;
++    for (i = 0; i < sizeof(aic_composite_specs) / sizeof(aic_composite_specs[0]); i++) {
++        if (aic_oid_eq_str(obj, aic_composite_specs[i].oid))
++            return &aic_composite_specs[i];
++    }
++    return NULL;
++}
++
++static int aic_is_mldsa_nid(int nid)
++{
++    return nid == NID_ML_DSA_44 || nid == NID_ML_DSA_65 || nid == NID_ML_DSA_87;
++}
++
++int AIC_is_pqc_signature_oid(const ASN1_OBJECT *obj)
++{
++    if (obj == NULL)
++        return 0;
++    if (aic_is_mldsa_nid(OBJ_obj2nid(obj)))
++        return 1;
++    return aic_composite_spec_find(obj) != NULL;
++}
++
++static const char *aic_mldsa_name(int nid)
++{
++    switch (nid) {
++    case NID_ML_DSA_44:
++        return LN_ML_DSA_44;
++    case NID_ML_DSA_65:
++        return LN_ML_DSA_65;
++    case NID_ML_DSA_87:
++        return LN_ML_DSA_87;
++    default:
++        return NULL;
++    }
++}
++
++static size_t aic_mldsa_pub_len(int nid)
++{
++    switch (nid) {
++    case NID_ML_DSA_44:
++        return 1312;
++    case NID_ML_DSA_65:
++        return 1952;
++    case NID_ML_DSA_87:
++        return 2592;
++    default:
++        return 0;
++    }
++}
++
++static size_t aic_mldsa_sig_len(int nid)
++{
++    switch (nid) {
++    case NID_ML_DSA_44:
++        return 2420;
++    case NID_ML_DSA_65:
++        return 3309;
++    case NID_ML_DSA_87:
++        return 4627;
++    default:
++        return 0;
++    }
 +}
 +
 +/*
@@ -288,6 +485,8 @@ index 0000000..84d73ce
 +        return NID_sha512;
 +    if (OBJ_obj2nid(algo) == NID_ED25519)
 +        return 0;  /* none */
++    if (aic_is_mldsa_nid(OBJ_obj2nid(algo)))
++        return 0;  /* pure ML-DSA, no digest */
 +    if (OBJ_obj2nid(algo) == NID_rsassaPss)
 +        return NID_sha256;  /* RSA-PSS: reference impl uses SHA-256 */
 +    return -1;
@@ -302,29 +501,73 @@ index 0000000..84d73ce
 + * ── core DA verification ──────────────────────────────────────────────────
 + */
 +
-+int AIC_verify_da(const AIC_DELEGATIONAUTH *da, const AIC_PRINCIPALUID *pu,
-+                  const AIC *aic, EVP_PKEY *userPub)
++static int aic_build_tbs_der(const AIC *aic, const AIC_DELEGATIONAUTH *da,
++                             int da_version,
++                             const unsigned char *agentSPKI,
++                             size_t agentSPKILen,
++                             unsigned char **der_out, int *derlen_out)
 +{
-+    AIC_DATBS *tbs = NULL;
++    AIC_DATBS *tbs;
++    unsigned char *der = NULL;
++    int derlen;
++
++    tbs = aic_build_tbs(aic, da, da_version, agentSPKI, agentSPKILen);
++    if (tbs == NULL)
++        return 0;
++    derlen = i2d_AIC_DATBS(tbs, &der);
++    AIC_DATBS_free(tbs);
++    if (derlen <= 0) {
++        OPENSSL_free(der);
++        return 0;
++    }
++    *der_out = der;
++    *derlen_out = derlen;
++    return 1;
++}
++
++/* Verify a DA signature over `der` with an EVP_PKEY (classical / Ed25519 / ML-DSA). */
++static int aic_verify_da_with_key(const AIC_DELEGATIONAUTH *da,
++                                  const unsigned char *der, int derlen,
++                                  EVP_PKEY *userPub)
++{
 +    EVP_MD_CTX *mctx = NULL;
 +    EVP_PKEY_CTX *pctx = NULL;
-+    unsigned char *der = NULL;
 +    const EVP_MD *md = NULL;
-+    const ASN1_OBJECT *algo;
-+    int derlen, ret = 0, digest_nid;
++    const ASN1_OBJECT *algo = NULL;
++    int ptype = V_ASN1_UNDEF;
++    int ret = 0, digest_nid, sig_nid;
 +
-+    if (da == NULL || pu == NULL || aic == NULL || userPub == NULL)
-+        return 0;
-+    algo = da->signatureAlgorithm == NULL ? NULL : da->signatureAlgorithm->algorithm;
-+    if (algo == NULL || da->signatureValue == NULL)
++    if (da == NULL || da->signatureAlgorithm == NULL || userPub == NULL
++        || da->signatureValue == NULL || der == NULL || derlen <= 0)
 +        return 0;
 +
-+    tbs = aic_build_tbs(aic, da);
-+    if (tbs == NULL)
++    X509_ALGOR_get0(&algo, &ptype, NULL, da->signatureAlgorithm);
++    if (algo == NULL)
++        return 0;
++    if (AIC_is_pqc_signature_oid(algo) && ptype != V_ASN1_UNDEF)
++        return 0;
++
++    sig_nid = OBJ_obj2nid(algo);
++    if (aic_is_mldsa_nid(sig_nid)) {
++        size_t want = aic_mldsa_sig_len(sig_nid);
++        if (want == 0 || (size_t)da->signatureValue->length != want)
++            return 0;
++        {
++            const char *name = aic_mldsa_name(sig_nid);
++            if (name == NULL || !EVP_PKEY_is_a(userPub, name))
++                return 0;
++        }
++        mctx = EVP_MD_CTX_new();
++        if (mctx == NULL)
++            return 0;
++        if (EVP_DigestVerifyInit(mctx, NULL, NULL, NULL, userPub) != 1)
++            goto out;
++        if (EVP_DigestVerify(mctx, da->signatureValue->data, want,
++                             der, (size_t)derlen) != 1)
++            goto out;
++        ret = 1;
 +        goto out;
-+    derlen = i2d_AIC_DATBS(tbs, &der);
-+    if (derlen <= 0)
-+        goto out;
++    }
 +
 +    digest_nid = da_digest_nid(algo);
 +    if (digest_nid == -1 && !is_pss_oid(algo))
@@ -353,7 +596,7 @@ index 0000000..84d73ce
 +        }
 +    }
 +
-+    if (EVP_DigestVerifyUpdate(mctx, der, derlen) != 1)
++    if (EVP_DigestVerifyUpdate(mctx, der, (size_t)derlen) != 1)
 +        goto out;
 +    if (EVP_DigestVerifyFinal(mctx, da->signatureValue->data,
 +                              da->signatureValue->length) != 1)
@@ -361,40 +604,758 @@ index 0000000..84d73ce
 +    ret = 1;
 +
 + out:
-+    OPENSSL_free(der);
-+    AIC_DATBS_free(tbs);
 +    EVP_MD_CTX_free(mctx);
 +    return ret;
 +}
 +
-+/* SPKI hash cross-check: principalUid.keyHash == SHA-256(SPKI DER). */
++/* Verify the DA signature over a single DelegationAuthTBS version. */
++static int aic_verify_da_one(const AIC_DELEGATIONAUTH *da,
++                             const AIC_PRINCIPALUID *pu,
++                             const AIC *aic,
++                             EVP_PKEY *userPub,
++                             int da_version,
++                             const unsigned char *agentSPKI,
++                             size_t agentSPKILen)
++{
++    unsigned char *der = NULL;
++    int derlen = 0, ret;
++
++    if (da == NULL || pu == NULL || aic == NULL || userPub == NULL)
++        return 0;
++    if (!aic_build_tbs_der(aic, da, da_version, agentSPKI, agentSPKILen,
++                           &der, &derlen))
++        return 0;
++    ret = aic_verify_da_with_key(da, der, derlen, userPub);
++    OPENSSL_free(der);
++    return ret;
++}
++
++/*
++ * Build an EVP_PKEY from raw public-key bytes by constructing the matching
++ * SubjectPublicKeyInfo and letting OpenSSL's decoder handle the key type.
++ */
++static EVP_PKEY *aic_pkey_from_raw(int nid, const char *curve_oid,
++                                   int null_params,
++                                   const unsigned char *raw, int rawlen)
++{
++    X509_PUBKEY *xp = NULL;
++    EVP_PKEY *pk = NULL;
++    ASN1_OBJECT *algobj = NULL;
++    unsigned char *copy = NULL, *der = NULL;
++    int ptype = V_ASN1_UNDEF, derlen;
++    void *pval = NULL;
++    int pval_is_obj = 0;
++
++    if (raw == NULL || rawlen <= 0)
++        return NULL;
++    xp = X509_PUBKEY_new();
++    algobj = OBJ_dup(OBJ_nid2obj(nid));
++    copy = OPENSSL_memdup(raw, (size_t)rawlen);
++    if (xp == NULL || algobj == NULL || copy == NULL)
++        goto err;
++    if (curve_oid != NULL) {
++        ptype = V_ASN1_OBJECT;
++        pval = OBJ_txt2obj(curve_oid, 1);
++        pval_is_obj = 1;
++        if (pval == NULL)
++            goto err;
++    } else if (null_params) {
++        ptype = V_ASN1_NULL;
++        pval = NULL;
++    }
++    if (!X509_PUBKEY_set0_param(xp, algobj, ptype, pval, copy, rawlen))
++        goto err;
++    algobj = NULL;
++    copy = NULL;
++    pval = NULL;
++    pval_is_obj = 0;
++    derlen = i2d_X509_PUBKEY(xp, &der);
++    if (derlen > 0) {
++        const unsigned char *p = der;
++        pk = d2i_PUBKEY(NULL, &p, (long)derlen);
++    }
++
++ err:
++    OPENSSL_free(der);
++    X509_PUBKEY_free(xp);
++    ASN1_OBJECT_free(algobj);
++    OPENSSL_free(copy);
++    if (pval_is_obj)
++        ASN1_OBJECT_free((ASN1_OBJECT *)pval);
++    return pk;
++}
++
++/* Copy the raw SPKI bytes and OID string from a DER SubjectPublicKeyInfo.
++ * Requires absent AlgorithmIdentifier parameters. */
++static int aic_spki_raw_copy(const unsigned char *spki, size_t spki_len,
++                             char *oidbuf, size_t oidbuf_len,
++                             unsigned char **raw_out, int *raw_len)
++{
++    const unsigned char *p = spki;
++    X509_PUBKEY *xp = NULL;
++    ASN1_OBJECT *obj = NULL;
++    const unsigned char *pk = NULL;
++    X509_ALGOR *alg = NULL;
++    int pklen = 0, ptype = V_ASN1_UNDEF, n;
++    unsigned char *copy = NULL;
++    int ok = 0;
++
++    if (spki == NULL || spki_len == 0)
++        return 0;
++    xp = d2i_X509_PUBKEY(NULL, &p, (long)spki_len);
++    if (xp == NULL || p != spki + spki_len)
++        goto out;
++    X509_PUBKEY_get0_param(&obj, &pk, &pklen, &alg, xp);
++    if (obj == NULL || pk == NULL || pklen <= 0 || alg == NULL)
++        goto out;
++    X509_ALGOR_get0(NULL, &ptype, NULL, alg);
++    if (ptype != V_ASN1_UNDEF)
++        goto out;
++    n = OBJ_obj2txt(oidbuf, oidbuf_len, obj, 1);
++    if (n <= 0 || (size_t)n >= oidbuf_len)
++        goto out;
++    copy = OPENSSL_memdup(pk, (size_t)pklen);
++    if (copy == NULL)
++        goto out;
++    *raw_out = copy;
++    *raw_len = pklen;
++    copy = NULL;
++    ok = 1;
++ out:
++    OPENSSL_free(copy);
++    X509_PUBKEY_free(xp);
++    return ok;
++}
++
++static int aic_spki_pqc_params_absent(const unsigned char *spki, size_t spki_len)
++{
++    const unsigned char *p = spki;
++    X509_PUBKEY *xp = NULL;
++    ASN1_OBJECT *obj = NULL;
++    X509_ALGOR *alg = NULL;
++    int ptype = V_ASN1_UNDEF, ok = 1;
++
++    xp = d2i_X509_PUBKEY(NULL, &p, (long)spki_len);
++    if (xp == NULL || p != spki + spki_len) {
++        ok = 0;
++        goto out;
++    }
++    X509_PUBKEY_get0_param(&obj, NULL, NULL, &alg, xp);
++    if (obj != NULL && alg != NULL && AIC_is_pqc_signature_oid(obj)) {
++        X509_ALGOR_get0(NULL, &ptype, NULL, alg);
++        if (ptype != V_ASN1_UNDEF)
++            ok = 0;
++    }
++ out:
++    X509_PUBKEY_free(xp);
++    return ok;
++}
++
++static int aic_composite_mprime(const AIC_COMPOSITE_SPEC *spec,
++                                const unsigned char *msg, size_t msglen,
++                                unsigned char *out, size_t outcap,
++                                size_t *outlen)
++{
++    unsigned char ph[64];
++    unsigned int phlen = 0;
++    const EVP_MD *md = NULL;
++    size_t prefixlen = strlen(AIC_COMPOSITE_PREFIX);
++    size_t labellen = strlen(spec->label);
++
++    if (strcmp(spec->ph, "SHAKE256") == 0) {
++        EVP_MD_CTX *ctx = EVP_MD_CTX_new();
++        if (ctx == NULL)
++            return 0;
++        if (EVP_DigestInit_ex(ctx, EVP_shake256(), NULL) != 1
++            || EVP_DigestUpdate(ctx, msg, msglen) != 1
++            || EVP_DigestFinalXOF(ctx, ph, sizeof(ph)) != 1) {
++            EVP_MD_CTX_free(ctx);
++            return 0;
++        }
++        EVP_MD_CTX_free(ctx);
++        phlen = (unsigned int)sizeof(ph);
++    } else {
++        if (strcmp(spec->ph, "SHA256") == 0)
++            md = EVP_sha256();
++        else if (strcmp(spec->ph, "SHA384") == 0)
++            md = EVP_sha384();
++        else if (strcmp(spec->ph, "SHA512") == 0)
++            md = EVP_sha512();
++        else
++            return 0;
++        if (EVP_Digest(msg, msglen, ph, &phlen, md, NULL) != 1)
++            return 0;
++    }
++    if (prefixlen + labellen + 1 + phlen > outcap)
++        return 0;
++    memcpy(out, AIC_COMPOSITE_PREFIX, prefixlen);
++    memcpy(out + prefixlen, spec->label, labellen);
++    out[prefixlen + labellen] = 0;
++    memcpy(out + prefixlen + labellen + 1, ph, phlen);
++    *outlen = prefixlen + labellen + 1 + phlen;
++    return 1;
++}
++
++static int aic_verify_trad(const AIC_COMPOSITE_SPEC *spec, EVP_PKEY *pkey,
++                           const unsigned char *msg, size_t msglen,
++                           const unsigned char *sig, size_t siglen)
++{
++    EVP_MD_CTX *ctx = NULL;
++    EVP_PKEY_CTX *pctx = NULL;
++    const EVP_MD *md = NULL;
++    int ret = 0;
++
++    ctx = EVP_MD_CTX_new();
++    if (ctx == NULL)
++        return 0;
++    switch (spec->trad) {
++    case AIC_TRAD_RSA_PSS:
++        md = EVP_get_digestbynid(spec->trad_hash_nid);
++        if (md == NULL)
++            goto out;
++        if (EVP_DigestVerifyInit(ctx, &pctx, md, NULL, pkey) != 1)
++            goto out;
++        if (EVP_PKEY_CTX_set_rsa_padding(pctx, RSA_PKCS1_PSS_PADDING) != 1)
++            goto out;
++        if (EVP_PKEY_CTX_set_rsa_pss_saltlen(pctx, RSA_PSS_SALTLEN_DIGEST) != 1)
++            goto out;
++        break;
++    case AIC_TRAD_RSA_PKCS15:
++        md = EVP_get_digestbynid(spec->trad_hash_nid);
++        if (md == NULL)
++            goto out;
++        if (EVP_DigestVerifyInit(ctx, &pctx, md, NULL, pkey) != 1)
++            goto out;
++        if (EVP_PKEY_CTX_set_rsa_padding(pctx, RSA_PKCS1_PADDING) != 1)
++            goto out;
++        break;
++    case AIC_TRAD_ECDSA:
++        md = EVP_get_digestbynid(spec->trad_hash_nid);
++        if (md == NULL)
++            goto out;
++        if (EVP_DigestVerifyInit(ctx, &pctx, md, NULL, pkey) != 1)
++            goto out;
++        break;
++    case AIC_TRAD_ED25519:
++        if (siglen != 64)
++            goto out;
++        if (EVP_DigestVerifyInit(ctx, &pctx, NULL, NULL, pkey) != 1)
++            goto out;
++        break;
++    case AIC_TRAD_ED448:
++        if (siglen != 114)
++            goto out;
++        if (EVP_DigestVerifyInit(ctx, &pctx, NULL, NULL, pkey) != 1)
++            goto out;
++        break;
++    default:
++        goto out;
++    }
++    if (EVP_DigestVerify(ctx, sig, siglen, msg, msglen) != 1)
++        goto out;
++    ret = 1;
++ out:
++    EVP_MD_CTX_free(ctx);
++    return ret;
++}
++
++static int aic_verify_composite(const AIC_COMPOSITE_SPEC *spec,
++                                const unsigned char *userSPKI,
++                                size_t userSPKILen,
++                                const unsigned char *msg, size_t msglen,
++                                const unsigned char *sig, size_t siglen)
++{
++    char spki_oid[128];
++    unsigned char *raw = NULL;
++    int rawlen = 0;
++    EVP_PKEY *mldsa_pub = NULL, *trad_pub = NULL;
++    EVP_MD_CTX *mctx = NULL;
++    EVP_PKEY_CTX *pctx = NULL;
++    unsigned char mprime[256];
++    size_t mprimelen = 0, mldsa_publen, mldsa_siglen;
++    const unsigned char *tradraw;
++    int tradlen, ret = 0;
++
++    if (spec == NULL || userSPKI == NULL || sig == NULL)
++        return 0;
++    if (!aic_spki_raw_copy(userSPKI, userSPKILen, spki_oid, sizeof(spki_oid),
++                           &raw, &rawlen))
++        return 0;
++    if (strcmp(spki_oid, spec->oid) != 0)
++        goto out;
++    mldsa_publen = aic_mldsa_pub_len(spec->mldsa_nid);
++    if (mldsa_publen == 0 || (size_t)rawlen <= mldsa_publen)
++        goto out;
++    mldsa_pub = aic_pkey_from_raw(spec->mldsa_nid, NULL, 0,
++                                  raw, (int)mldsa_publen);
++    if (mldsa_pub == NULL
++        || !EVP_PKEY_is_a(mldsa_pub, aic_mldsa_name(spec->mldsa_nid)))
++        goto out;
++    tradraw = raw + mldsa_publen;
++    tradlen = rawlen - (int)mldsa_publen;
++    switch (spec->trad) {
++    case AIC_TRAD_RSA_PSS:
++    case AIC_TRAD_RSA_PKCS15:
++        trad_pub = aic_pkey_from_raw(NID_rsaEncryption, NULL, 1,
++                                     tradraw, tradlen);
++        if (trad_pub == NULL
++            || EVP_PKEY_get_bits(trad_pub) != spec->rsa_bits)
++            goto out;
++        break;
++    case AIC_TRAD_ECDSA:
++        trad_pub = aic_pkey_from_raw(NID_X9_62_id_ecPublicKey,
++                                     spec->curve_oid, 0, tradraw, tradlen);
++        if (trad_pub == NULL)
++            goto out;
++        break;
++    case AIC_TRAD_ED25519:
++        if (tradlen != 32)
++            goto out;
++        trad_pub = aic_pkey_from_raw(NID_ED25519, NULL, 0, tradraw, tradlen);
++        if (trad_pub == NULL)
++            goto out;
++        break;
++    case AIC_TRAD_ED448:
++        if (tradlen != 57)
++            goto out;
++        trad_pub = aic_pkey_from_raw(NID_ED448, NULL, 0, tradraw, tradlen);
++        if (trad_pub == NULL)
++            goto out;
++        break;
++    default:
++        goto out;
++    }
++    if (!aic_composite_mprime(spec, msg, msglen, mprime, sizeof(mprime),
++                              &mprimelen))
++        goto out;
++    mldsa_siglen = aic_mldsa_sig_len(spec->mldsa_nid);
++    if (mldsa_siglen == 0 || siglen <= mldsa_siglen)
++        goto out;
++    {
++        OSSL_PARAM params[2];
++        params[0] = OSSL_PARAM_construct_octet_string(
++            OSSL_SIGNATURE_PARAM_CONTEXT_STRING,
++            (void *)spec->label, strlen(spec->label));
++        params[1] = OSSL_PARAM_construct_end();
++        mctx = EVP_MD_CTX_new();
++        if (mctx == NULL)
++            goto out;
++        if (EVP_DigestVerifyInit_ex(mctx, &pctx, NULL, NULL, NULL,
++                                    mldsa_pub, params) != 1)
++            goto out;
++        if (EVP_DigestVerify(mctx, sig, mldsa_siglen, mprime,
++                             mprimelen) != 1)
++            goto out;
++        EVP_MD_CTX_free(mctx);
++        mctx = NULL;
++    }
++    if (!aic_verify_trad(spec, trad_pub, mprime, mprimelen,
++                         sig + mldsa_siglen, siglen - mldsa_siglen))
++        goto out;
++    ret = 1;
++ out:
++    OPENSSL_free(raw);
++    EVP_PKEY_free(mldsa_pub);
++    EVP_PKEY_free(trad_pub);
++    EVP_MD_CTX_free(mctx);
++    return ret;
++}
++
++/* Verify the DA signature over a single DelegationAuthTBS version using the
++ * principal's DER SPKI. Supports classical, ML-DSA and Composite ML-DSA. */
++static int aic_verify_da_one_spki(const AIC_DELEGATIONAUTH *da,
++                                  const AIC_PRINCIPALUID *pu,
++                                  const AIC *aic,
++                                  const unsigned char *userSPKI,
++                                  size_t userSPKILen,
++                                  int da_version,
++                                  const unsigned char *agentSPKI,
++                                  size_t agentSPKILen)
++{
++    const ASN1_OBJECT *algo = NULL;
++    const AIC_COMPOSITE_SPEC *cspec;
++    unsigned char *der = NULL;
++    int derlen = 0, ptype = V_ASN1_UNDEF, ret = 0;
++    EVP_PKEY *userPub = NULL;
++    const unsigned char *p;
++
++    if (da == NULL || pu == NULL || aic == NULL || da->signatureAlgorithm == NULL
++        || da->signatureValue == NULL || userSPKI == NULL || userSPKILen == 0)
++        return 0;
++    X509_ALGOR_get0(&algo, &ptype, NULL, da->signatureAlgorithm);
++    if (algo == NULL)
++        return 0;
++    if (AIC_is_pqc_signature_oid(algo) && ptype != V_ASN1_UNDEF)
++        return 0;
++    if (!aic_spki_pqc_params_absent(userSPKI, userSPKILen))
++        return 0;
++    if (!aic_build_tbs_der(aic, da, da_version, agentSPKI, agentSPKILen,
++                           &der, &derlen))
++        return 0;
++    cspec = aic_composite_spec_find(algo);
++    if (cspec != NULL) {
++        ret = aic_verify_composite(cspec, userSPKI, userSPKILen,
++                                   der, (size_t)derlen,
++                                   da->signatureValue->data,
++                                   (size_t)da->signatureValue->length);
++        goto out;
++    }
++    p = userSPKI;
++    userPub = d2i_PUBKEY(NULL, &p, (long)userSPKILen);
++    if (userPub == NULL || p != userSPKI + userSPKILen)
++        goto out;
++    ret = aic_verify_da_with_key(da, der, (size_t)derlen, userPub);
++ out:
++    EVP_PKEY_free(userPub);
++    OPENSSL_free(der);
++    return ret;
++}
++
++
++int AIC_cert_has_composite_spki(X509 *cert)
++{
++    X509_PUBKEY *xp;
++    ASN1_OBJECT *obj = NULL;
++
++    if (cert == NULL)
++        return 0;
++    xp = X509_get_X509_PUBKEY(cert);
++    if (xp == NULL)
++        return 0;
++    X509_PUBKEY_get0_param(&obj, NULL, NULL, NULL, xp);
++    return obj != NULL && aic_composite_spec_find(obj) != NULL;
++}
++
++int AIC_check_composite_sig_alg_match(X509 *issuer, const X509 *subject)
++{
++    X509_PUBKEY *xp;
++    ASN1_OBJECT *spki_obj = NULL;
++    const ASN1_BIT_STRING *sig = NULL;
++    const X509_ALGOR *sigalg = NULL;
++    const ASN1_OBJECT *sig_obj = NULL;
++    char spki_oid[128];
++    size_t i;
++    int n, found = 0;
++
++    if (issuer == NULL || subject == NULL)
++        return 0;
++    xp = X509_get_X509_PUBKEY(issuer);
++    if (xp == NULL)
++        return 0;
++    X509_PUBKEY_get0_param(&spki_obj, NULL, NULL, NULL, xp);
++    if (spki_obj == NULL)
++        return 0;
++    n = OBJ_obj2txt(spki_oid, sizeof(spki_oid), spki_obj, 1);
++    if (n <= 0 || (size_t)n >= sizeof(spki_oid))
++        return 0;
++    for (i = 0; i < sizeof(aic_composite_specs) / sizeof(aic_composite_specs[0]); i++) {
++        if (strcmp(spki_oid, aic_composite_specs[i].oid) == 0) {
++            found = 1;
++            break;
++        }
++    }
++    if (!found)
++        return 0;
++    X509_get0_signature(&sig, &sigalg, subject);
++    if (sigalg == NULL)
++        return 0;
++    X509_ALGOR_get0(&sig_obj, NULL, NULL, sigalg);
++    return sig_obj != NULL && aic_oid_eq_str(sig_obj, spki_oid);
++}
++
++int AIC_verify_x509_cert_signature(X509 *cert, X509 *issuer)
++{
++    const ASN1_BIT_STRING *sig = NULL;
++    const X509_ALGOR *sigalg = NULL, *tbsalg = NULL;
++    const ASN1_OBJECT *algo = NULL;
++    const AIC_COMPOSITE_SPEC *cspec;
++    X509_PUBKEY *ispk = NULL;
++    unsigned char *issuerSPKI = NULL, *tbs = NULL;
++    int issuerSPKILen = 0, tbslen = 0, ptype = V_ASN1_UNDEF, ret = 0;
++    EVP_PKEY *pkey = NULL;
++
++    if (cert == NULL || issuer == NULL)
++        return 0;
++    X509_get0_signature(&sig, &sigalg, cert);
++    tbsalg = X509_get0_tbs_sigalg(cert);
++    if (sig == NULL || sigalg == NULL || tbsalg == NULL)
++        return 0;
++    if (X509_ALGOR_cmp(sigalg, tbsalg) != 0)
++        return 0;
++    X509_ALGOR_get0(&algo, &ptype, NULL, sigalg);
++    if (algo == NULL)
++        return 0;
++
++    cspec = aic_composite_spec_find(algo);
++    if (cspec != NULL) {
++        if (ptype != V_ASN1_UNDEF)
++            return 0;
++        ispk = X509_get_X509_PUBKEY(issuer);
++        if (ispk == NULL)
++            return -1;
++        issuerSPKILen = i2d_X509_PUBKEY(ispk, &issuerSPKI);
++        if (issuerSPKILen <= 0) {
++            OPENSSL_free(issuerSPKI);
++            return -1;
++        }
++        tbslen = i2d_re_X509_tbs(cert, &tbs);
++        if (tbslen <= 0) {
++            OPENSSL_free(issuerSPKI);
++            OPENSSL_free(tbs);
++            return 0;
++        }
++        ret = aic_verify_composite(cspec, issuerSPKI, (size_t)issuerSPKILen,
++                                   tbs, (size_t)tbslen,
++                                   sig->data, (size_t)sig->length) ? 1 : 0;
++        OPENSSL_free(issuerSPKI);
++        OPENSSL_free(tbs);
++        return ret;
++    }
++
++    if (AIC_is_pqc_signature_oid(algo) && ptype != V_ASN1_UNDEF)
++        return 0;
++    pkey = X509_get0_pubkey(issuer);
++    if (pkey == NULL)
++        return -1;
++    return X509_verify(cert, pkey) > 0 ? 1 : 0;
++}
++
++int AIC_verify_da_ex(const AIC_DELEGATIONAUTH *da, const AIC_PRINCIPALUID *pu,
++                     const AIC *aic, EVP_PKEY *userPub,
++                     const unsigned char *agentSPKI, size_t agentSPKILen,
++                     int *daVersion)
++{
++    int version;
++    int ok;
++
++    if (daVersion != NULL)
++        *daVersion = 0;
++    if (da == NULL || pu == NULL || aic == NULL || userPub == NULL)
++        return 0;
++
++    version = aic->version == NULL ? 0 : (int)ASN1_INTEGER_get(aic->version);
++    switch (version) {
++    case 0:
++        /* Unspecified: try v2 first (harder target, needs agent SPKI), then
++         * fall back to v1 so pre-v0.6.0 certs still verify. Mirrors core. */
++        if (agentSPKI != NULL && agentSPKILen > 0
++            && aic_verify_da_one(da, pu, aic, userPub, 2,
++                                 agentSPKI, agentSPKILen)) {
++            if (daVersion != NULL) *daVersion = 2;
++            return 1;
++        }
++        if (aic_verify_da_one(da, pu, aic, userPub, 1, NULL, 0)) {
++            if (daVersion != NULL) *daVersion = 1;
++            return 1;
++        }
++        return 0;
++    case 1:
++        ok = aic_verify_da_one(da, pu, aic, userPub, 1, NULL, 0);
++        if (ok && daVersion != NULL) *daVersion = 1;
++        return ok;
++    case 2:
++        /* Fail-closed: v2 without an agent SPKI cannot be validated. */
++        if (agentSPKI == NULL || agentSPKILen == 0)
++            return 0;
++        ok = aic_verify_da_one(da, pu, aic, userPub, 2,
++                               agentSPKI, agentSPKILen);
++        if (ok && daVersion != NULL) *daVersion = 2;
++        return ok;
++    default:
++        /* Unsupported version (types rule: only 1 and 2 are valid). */
++        return 0;
++    }
++}
++
++int AIC_verify_da_spki(const AIC_DELEGATIONAUTH *da, const AIC_PRINCIPALUID *pu,
++                       const AIC *aic,
++                       const unsigned char *userSPKI, size_t userSPKILen,
++                       const unsigned char *agentSPKI, size_t agentSPKILen,
++                       int *daVersion)
++{
++    int version;
++    int ok;
++
++    if (daVersion != NULL)
++        *daVersion = 0;
++    if (da == NULL || pu == NULL || aic == NULL || userSPKI == NULL
++        || userSPKILen == 0)
++        return 0;
++
++    version = aic->version == NULL ? 0 : (int)ASN1_INTEGER_get(aic->version);
++    switch (version) {
++    case 0:
++        if (agentSPKI != NULL && agentSPKILen > 0
++            && aic_verify_da_one_spki(da, pu, aic, userSPKI, userSPKILen, 2,
++                                      agentSPKI, agentSPKILen)) {
++            if (daVersion != NULL) *daVersion = 2;
++            return 1;
++        }
++        if (aic_verify_da_one_spki(da, pu, aic, userSPKI, userSPKILen, 1,
++                                   NULL, 0)) {
++            if (daVersion != NULL) *daVersion = 1;
++            return 1;
++        }
++        return 0;
++    case 1:
++        ok = aic_verify_da_one_spki(da, pu, aic, userSPKI, userSPKILen, 1,
++                                    NULL, 0);
++        if (ok && daVersion != NULL) *daVersion = 1;
++        return ok;
++    case 2:
++        if (agentSPKI == NULL || agentSPKILen == 0)
++            return 0;
++        ok = aic_verify_da_one_spki(da, pu, aic, userSPKI, userSPKILen, 2,
++                                    agentSPKI, agentSPKILen);
++        if (ok && daVersion != NULL) *daVersion = 2;
++        return ok;
++    default:
++        return 0;
++    }
++}
++
++int AIC_verify_da(const AIC_DELEGATIONAUTH *da, const AIC_PRINCIPALUID *pu,
++                  const AIC *aic, EVP_PKEY *userPub)
++{
++    return AIC_verify_da_ex(da, pu, aic, userPub, NULL, 0, NULL);
++}
++
++/* Resolve principalUid.hashAlgo to the digest (absent defaults to SHA-256). */
++static const EVP_MD *aic_hash_md_for_pu(const AIC_PRINCIPALUID *pu)
++{
++    const ASN1_OBJECT *oid = (pu != NULL && pu->hashAlgo != NULL)
++        ? pu->hashAlgo->algorithm : NULL;
++    if (oid == NULL || aic_oid_eq_str(oid, "2.16.840.1.101.3.4.2.1"))
++        return EVP_sha256();
++    if (aic_oid_eq_str(oid, "2.16.840.1.101.3.4.2.2"))
++        return EVP_sha384();
++    if (aic_oid_eq_str(oid, "2.16.840.1.101.3.4.2.3"))
++        return EVP_sha512();
++    if (aic_oid_eq_str(oid, "2.16.840.1.101.3.4.2.8"))
++        return EVP_sha3_256();
++    if (aic_oid_eq_str(oid, "2.16.840.1.101.3.4.2.9"))
++        return EVP_sha3_384();
++    if (aic_oid_eq_str(oid, "2.16.840.1.101.3.4.2.10"))
++        return EVP_sha3_512();
++    return NULL;
++}
++
++/* SPKI hash cross-check: principalUid.keyHash == hashAlgo(SPKI DER). */
 +static int aic_keyhash_matches(const AIC_PRINCIPALUID *pu, X509 *userCert)
 +{
 +    X509_PUBKEY *spki = X509_get_X509_PUBKEY(userCert);
 +    unsigned char *der = NULL;
-+    unsigned char md[SHA256_DIGEST_LENGTH];
++    unsigned char md[EVP_MAX_MD_SIZE];
++    unsigned int mdlen = 0;
++    const EVP_MD *md_type;
 +    const unsigned char *kh;
 +    int derlen, khlen, match;
 +
 +    if (spki == NULL || pu == NULL || pu->keyHash == NULL)
++        return 0;
++    md_type = aic_hash_md_for_pu(pu);
++    if (md_type == NULL)
 +        return 0;
 +    derlen = i2d_X509_PUBKEY(spki, &der);
 +    if (derlen <= 0) {
 +        OPENSSL_free(der);
 +        return 0;
 +    }
-+    SHA256(der, (size_t)derlen, md);
++    if (EVP_Digest(der, (size_t)derlen, md, &mdlen, md_type, NULL) != 1) {
++        OPENSSL_free(der);
++        return 0;
++    }
 +    OPENSSL_free(der);
 +
 +    kh = pu->keyHash->data;
 +    khlen = pu->keyHash->length;
-+    if (khlen != SHA256_DIGEST_LENGTH) {
-+        /* hashAlgo may specify SHA-384/512; support SHA-256 here and treat
-+         * other lengths as mismatch (full algo dispatch in libopenaic layer) */
++    if (khlen != (int)mdlen)
 +        return 0;
-+    }
-+    match = (CRYPTO_memcmp(md, kh, SHA256_DIGEST_LENGTH) == 0);
++    match = (CRYPTO_memcmp(md, kh, mdlen) == 0);
 +    return match;
++}
++
++int AIC_validate_spiffe_agent_id(const char *spiffe_id, const char *agent_id)
++{
++    const char *host, *slash, *path, *last, *seg;
++    size_t plen;
++
++    if (spiffe_id == NULL || spiffe_id[0] == '\0')
++        return 1;
++    if (agent_id == NULL || agent_id[0] == '\0')
++        return 0;
++    if (strcmp(agent_id, spiffe_id) == 0)
++        return 1;
++    if (strncmp(spiffe_id, "spiffe://", 9) != 0)
++        return 0;
++    host = spiffe_id + 9;
++    if (host[0] == '\0' || host[0] == '/')
++        return 0;
++    slash = strchr(host, '/');
++    if (slash == NULL)
++        return 0;
++    path = slash + 1;
++    plen = strlen(path);
++    if (path[0] == '\0' || plen == 0 || path[plen - 1] == '/')
++        return 0;
++    if (strchr(path, '?') != NULL || strchr(path, '#') != NULL)
++        return 0;
++    last = strrchr(path, '/');
++    seg = last != NULL ? last + 1 : path;
++    if (seg[0] == '\0')
++        return 0;
++    return strcmp(seg, agent_id) == 0;
++}
++
++static int aic_cert_spiffe_san(X509 *cert, char *out, size_t outcap)
++{
++    GENERAL_NAMES *gens;
++    int i, found = 0;
++    if (cert == NULL || out == NULL || outcap == 0)
++        return 0;
++    gens = X509_get_ext_d2i(cert, NID_subject_alt_name, NULL, NULL);
++    if (gens == NULL)
++        return 0;
++    for (i = 0; i < sk_GENERAL_NAME_num(gens); i++) {
++        GENERAL_NAME *gn = sk_GENERAL_NAME_value(gens, i);
++        if (gn != NULL && gn->type == GEN_URI
++            && gn->d.uniformResourceIdentifier != NULL) {
++            const ASN1_IA5STRING *uri = gn->d.uniformResourceIdentifier;
++            int len = ASN1_STRING_length(uri);
++            const unsigned char *data = ASN1_STRING_get0_data(uri);
++            if (len > 0 && data != NULL && (size_t)len < outcap
++                && len >= 9 && CRYPTO_memcmp(data, "spiffe://", 9) == 0) {
++                memcpy(out, data, (size_t)len);
++                out[len] = '\0';
++                found = 1;
++                break;
++            }
++        }
++    }
++    GENERAL_NAMES_free(gens);
++    return found;
++}
++
++static int aic_cert_outer_sig_is_pqc(X509 *cert)
++{
++    const ASN1_BIT_STRING *sig = NULL;
++    const X509_ALGOR *alg = NULL;
++    if (cert == NULL)
++        return 0;
++    X509_get0_signature(&sig, &alg, cert);
++    return alg != NULL && AIC_is_pqc_signature_oid(alg->algorithm);
++}
++
++static int aic_cert_spki_is_pqc(X509 *cert)
++{
++    X509_PUBKEY *spki;
++    const ASN1_OBJECT *alg = NULL;
++    if (cert == NULL)
++        return 0;
++    spki = X509_get_X509_PUBKEY(cert);
++    if (spki == NULL || X509_PUBKEY_get0_param(&alg, NULL, NULL, NULL, spki) != 1)
++        return 0;
++    return AIC_is_pqc_signature_oid(alg);
 +}
 +
 +static X509 *aic_find_user_by_keyhash(const AIC_PRINCIPALUID *pu,
@@ -470,7 +1431,6 @@ index 0000000..84d73ce
 +{
 +    AIC *aic = NULL;
 +    X509 *userCert = NULL;
-+    EVP_PKEY *userPub = NULL;
 +    int crit = 0, rc = -1;
 +    unsigned int flags;
 +    const AIC_DELEGATIONAUTH *da;
@@ -497,6 +1457,19 @@ index 0000000..84d73ce
 +        }
 +    }
 +
++    if (flags & AIC_VERIFY_CHECK_SPIFFE) {
++        char spiffe_san[512];
++        char agent_buf[257];
++        int alen = ASN1_STRING_length(aic->agentId);
++        if (alen < 0 || alen > 256)
++            goto fail;
++        memcpy(agent_buf, ASN1_STRING_get0_data(aic->agentId), (size_t)alen);
++        agent_buf[alen] = '\0';
++        if (aic_cert_spiffe_san(cert, spiffe_san, sizeof spiffe_san)
++            && !AIC_validate_spiffe_agent_id(spiffe_san, agent_buf))
++            goto fail;
++    }
++
 +    if (flags & AIC_VERIFY_CHECK_SPKI) {
 +        userCert = aic_find_user_by_keyhash(aic->principalUid, untrusted);
 +        if (userCert == NULL)
@@ -508,15 +1481,46 @@ index 0000000..84d73ce
 +        userCert = sk_X509_value(untrusted, 0);
 +    }
 +
++    if (flags & AIC_VERIFY_REQUIRE_PQC) {
++        da = AIC_get_delegationAuthorization(aic);
++        if (da == NULL || da->signatureAlgorithm == NULL
++            || !AIC_is_pqc_signature_oid(da->signatureAlgorithm->algorithm))
++            goto fail;
++        if (!aic_cert_outer_sig_is_pqc(cert) || !aic_cert_spki_is_pqc(cert))
++            goto fail;
++        if (userCert != NULL
++            && (!aic_cert_outer_sig_is_pqc(userCert)
++                || !aic_cert_spki_is_pqc(userCert)))
++            goto fail;
++    }
++
 +    if (flags & AIC_VERIFY_VERIFY_DA) {
 +        if (userCert == NULL)
 +            goto fail;
-+        userPub = X509_get_pubkey(userCert);
-+        if (userPub == NULL)
-+            goto fail;
 +        da = AIC_get_delegationAuthorization(aic);
-+        if (!AIC_verify_da(da, aic->principalUid, aic, userPub))
-+            goto fail;
++        {
++            /* DA v2 binds the delegation to the agent key actually being
++             * certified, so the agent SPKI comes from `cert` itself.
++             * Use the principal's raw SPKI so Composite ML-DSA keys work
++             * even though OpenSSL 3.5 cannot decode their SPKI to EVP_PKEY. */
++            X509_PUBKEY *uspk = X509_get_X509_PUBKEY(userCert);
++            X509_PUBKEY *aspk = X509_get_X509_PUBKEY(cert);
++            unsigned char *uspki = NULL, *aspki = NULL;
++            int uspki_len = 0, aspki_len = 0;
++            int ok;
++            if (uspk != NULL)
++                uspki_len = i2d_X509_PUBKEY(uspk, &uspki);
++            if (aspk != NULL)
++                aspki_len = i2d_X509_PUBKEY(aspk, &aspki);
++            ok = AIC_verify_da_spki(da, aic->principalUid, aic,
++                                    uspki, uspki_len <= 0 ? 0 : (size_t)uspki_len,
++                                    aspki, aspki_len <= 0 ? 0 : (size_t)aspki_len,
++                                    NULL);
++            OPENSSL_free(uspki);
++            OPENSSL_free(aspki);
++            if (!ok)
++                goto fail;
++        }
 +    }
 +
 +    rc = 1;
@@ -524,7 +1528,6 @@ index 0000000..84d73ce
 + fail:
 +    rc = 0;
 + out:
-+    EVP_PKEY_free(userPub);
 +    AIC_free(aic);
 +    return rc;
 +}
@@ -612,10 +1615,9 @@ index 0000000..84d73ce
 +}
 diff --git a/crypto/x509/aic_verify.h b/crypto/x509/aic_verify.h
 new file mode 100644
-index 0000000..51b6841
 --- /dev/null
 +++ b/crypto/x509/aic_verify.h
-@@ -0,0 +1,92 @@
+@@ -0,0 +1,159 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Jijie Wei (varwof)
 + * SPDX-License-Identifier: Apache-2.0
@@ -627,16 +1629,28 @@ index 0000000..51b6841
 + * Authorization:
 + *
 + *   1. Reconstruct DelegationAuthTBS with the exact field order used by the
-+ *      client signer and gateway-lib.
++ *      client signer and gateway-lib. DA version 2 (types v0.6.0) appends a
++ *      [1] EXPLICIT AgentKeyBinding over the agent's SPKI (keyHash =
++ *      SHA-256(SPKI)), binding the delegation to the agent key being
++ *      certified.
 + *   2. Cross-validate: principalUid.keyHash must equal SHA-256(SPKI) of the
 + *      user (principal) certificate found among the supplied certs.
 + *   3. Verify the DA signature with the user certificate's public key,
 + *      dispatching on the declared signatureAlgorithm OID (ECDSA / RSA-PKCS1
-+ *      / RSA-PSS / Ed25519).
++ *      / RSA-PSS / Ed25519 / ML-DSA-44/65/87 / Composite ML-DSA).
 + *
-+ * These hooks are OFF by default — stock OpenSSL verification behaviour is
++ * DA version negotiation (mirrors core):
++ *   - AIC version 0 (unspecified): try v2 first (when an agent SPKI is
++ *     supplied), then fall back to v1. Transparently accepts legacy DAs.
++ *   - AIC version 1: v1 only (legacy DER, no AgentKeyBinding).
++ *   - AIC version 2: v2 only — requires a non-empty agent SPKI, fail-closed.
++ *   - any other version: rejected (fail-closed).
++ *
++ * The AIC hooks are OFF by default — stock AIC extension behaviour is
 + * unchanged. Enable explicitly with AIC_verify_cert() or the default
-+ * X509_STORE_CTX callback aic_verify_cb().
++ * X509_STORE_CTX callback aic_verify_cb(). Separately, the patch adds
++ * Composite ML-DSA signature support to X.509 chain verification via
++ * AIC_verify_x509_cert_signature() (see x509_vfy.c / v3_purp.c).
 + */
 +
 +#ifndef OSSL_CRYPTO_X509V3_V3_AIC_VERIFY_H
@@ -644,6 +1658,7 @@ index 0000000..51b6841
 +
 +# include <openssl/x509.h>
 +# include <openssl/x509_vfy.h>
++# include "v3_aic.h"
 +
 +# ifdef __cplusplus
 +extern "C" {
@@ -656,6 +1671,8 @@ index 0000000..51b6841
 +# define AIC_VERIFY_CHECK_SPKI   0x0002 /* enforce principalUid.keyHash match (default) */
 +# define AIC_VERIFY_VERIFY_DA    0x0004 /* verify DA signature (default) */
 +# define AIC_VERIFY_REPLAY       0x0008 /* anti-replay: reject reused nonces */
++# define AIC_VERIFY_CHECK_SPIFFE 0x0010 /* enforce AIC -03 SPIFFE agentId mapping */
++# define AIC_VERIFY_REQUIRE_PQC  0x0020 /* enforce AIC -03 RequirePQC policy */
 +
 +typedef struct aic_verify_opts_st {
 +    unsigned int flags;
@@ -677,8 +1694,53 @@ index 0000000..51b6841
 +
 +/*
 + * Verify the DA signature of `da` over the reconstructed DelegationAuthTBS
-+ * using `userPub` (the principal's public key) and the optional hash-algo
-+ * override for the keyHash cross-check. Low-level entry point (unit tests).
++ * using `userPub` (the principal's public key). Low-level entry point.
++ *
++ * DA version negotiation is driven by the AIC version (see file header):
++ * version 0 → tries v2 (when agentSPKI supplied) then v1; 1 → v1 only;
++ * 2 → v2 only (fail-closed without agentSPKI). On success, *daVersion (may
++ * be NULL) receives the version actually verified (1 or 2).
++ */
++int AIC_verify_da_ex(const AIC_DELEGATIONAUTH *da,
++                     const AIC_PRINCIPALUID *pu,
++                     const AIC *aic,            /* provides TBS fields + DA version */
++                     EVP_PKEY *userPub,
++                     const unsigned char *agentSPKI, size_t agentSPKILen,
++                     int *daVersion);
++
++/*
++ * Verify the DA signature using the principal's DER SubjectPublicKeyInfo.
++ * This is the entry point that also supports Composite ML-DSA principal keys
++ * (OpenSSL 3.5 cannot decode a Composite ML-DSA SPKI into an EVP_PKEY).
++ * `userSPKI` is the raw X.509 SubjectPublicKeyInfo of the principal cert.
++ */
++int AIC_verify_da_spki(const AIC_DELEGATIONAUTH *da,
++                       const AIC_PRINCIPALUID *pu,
++                       const AIC *aic,
++                       const unsigned char *userSPKI, size_t userSPKILen,
++                       const unsigned char *agentSPKI, size_t agentSPKILen,
++                       int *daVersion);
++
++/*
++ * Verify an X.509 certificate signature using the issuer certificate.
++ * Returns 1 on success, 0 on signature failure, -1 when the issuer public
++ * key cannot be decoded. Supports classical, ML-DSA and Composite ML-DSA
++ * signatures; Composite ML-DSA issuer SPKIs are parsed from the raw SPKI
++ * because OpenSSL 3.5 cannot decode them into an EVP_PKEY.
++ */
++int AIC_verify_x509_cert_signature(X509 *cert, X509 *issuer);
++
++/* True when the certificate carries a Composite ML-DSA SubjectPublicKeyInfo. */
++int AIC_cert_has_composite_spki(X509 *cert);
++
++/* True when issuer has a Composite ML-DSA SPKI whose OID matches the
++ * subject certificate's signature algorithm OID. */
++int AIC_check_composite_sig_alg_match(X509 *issuer, const X509 *subject);
++
++/*
++ * Legacy convenience entry: DA version 1 only (no AgentKeyBinding). Kept for
++ * callers with pre-v0.6.0 AIC certificates. Equivalent to AIC_verify_da_ex()
++ * with agentSPKI == NULL (version negotiation then only ever yields v1).
 + */
 +int AIC_verify_da(const AIC_DELEGATIONAUTH *da,
 +                  const AIC_PRINCIPALUID *pu,
@@ -696,6 +1758,13 @@ index 0000000..51b6841
 +/* X509_VERIFY_PARAM integration (small extension, param struct untouched). */
 +int X509_VERIFY_PARAM_set_aic_flags(X509_VERIFY_PARAM *param, unsigned int flags);
 +unsigned int X509_VERIFY_PARAM_get_aic_flags(const X509_VERIFY_PARAM *param);
++
++/*
++ * AIC -03 SPIFFE identifier mapping: when spiffe_id is non-empty, agent_id
++ * must be either the exact legacy URI or the final path segment of that URI.
++ * Empty spiffe_id is a no-op (returns 1).
++ */
++int AIC_validate_spiffe_agent_id(const char *spiffe_id, const char *agent_id);
 +
 +/* Replay cache. */
 +AIC_REPLAY_CTX *AIC_replay_new(void);
@@ -745,10 +1814,9 @@ index a05213e..b9902f8 100644
  /* Number of standard extensions */
 diff --git a/crypto/x509/v3_aic.c b/crypto/x509/v3_aic.c
 new file mode 100644
-index 0000000..0713ede
 --- /dev/null
 +++ b/crypto/x509/v3_aic.c
-@@ -0,0 +1,731 @@
+@@ -0,0 +1,996 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Jijie Wei (varwof)
 + * SPDX-License-Identifier: Apache-2.0
@@ -766,6 +1834,7 @@ index 0000000..0713ede
 + */
 +
 +#include <string.h>
++#include <openssl/asn1.h>
 +#include <openssl/bio.h>
 +#include <openssl/crypto.h>
 +#include <openssl/err.h>
@@ -784,6 +1853,13 @@ index 0000000..0713ede
 +} ASN1_SEQUENCE_END(AIC_REASON)
 +
 +IMPLEMENT_ASN1_FUNCTIONS(AIC_REASON)
++
++ASN1_SEQUENCE(AIC_AGENTKEYBINDING) = {
++    ASN1_SIMPLE(AIC_AGENTKEYBINDING, keyHash, ASN1_OCTET_STRING),
++    ASN1_EXP_OPT(AIC_AGENTKEYBINDING, hashAlgo, X509_ALGOR, 0)
++} ASN1_SEQUENCE_END(AIC_AGENTKEYBINDING)
++
++IMPLEMENT_ASN1_FUNCTIONS(AIC_AGENTKEYBINDING)
 +
 +ASN1_SEQUENCE(AIC_CAPABILITY) = {
 +    ASN1_SIMPLE(AIC_CAPABILITY, schemeId, ASN1_UTF8STRING),
@@ -852,6 +1928,164 @@ index 0000000..0713ede
 +const AIC_DELEGATIONAUTH *AIC_get_delegationAuthorization(const AIC *aic)
 +{
 +    return aic == NULL ? NULL : aic->delegationAuthorization;
++}
++
++/*
++ * ── AIC -03 semantic helpers ──────────────────────────────────────────────
++ */
++
++#define AIC_OID_PA          "1.3.6.1.4.1.66257.1.2"
++#define AIC_OID_MARKET      "1.3.6.1.4.1.66257.3.1"
++#define AIC_OID_DDC         "1.3.6.1.4.1.66257.1.1.4"
++
++static int aic_oid_is(const ASN1_OBJECT *obj, const char *oid)
++{
++    char buf[128];
++    int n;
++    if (obj == NULL || oid == NULL)
++        return 0;
++    n = OBJ_obj2txt(buf, sizeof(buf), obj, 1);
++    return n > 0 && (size_t)n < sizeof(buf) && strcmp(buf, oid) == 0;
++}
++
++static int aic_is_known_extension(const ASN1_OBJECT *obj)
++{
++    return aic_oid_is(obj, AIC_OID_PA) || aic_oid_is(obj, AIC_OID_MARKET)
++        || aic_oid_is(obj, AIC_OID_DDC);
++}
++
++static int aic_utf8_is(const ASN1_UTF8STRING *s, const char *lit)
++{
++    int len = ASN1_STRING_length(s);
++    size_t llen = strlen(lit);
++    if (s == NULL || len < 0 || (size_t)len != llen)
++        return 0;
++    return llen == 0 || CRYPTO_memcmp(ASN1_STRING_get0_data(s), lit, llen) == 0;
++}
++
++/* Map a principalUid hashAlgo OID to its output length; absent defaults to
++ * SHA-256 (matching types.HashAlgoOID).  Unsupported algorithms fail closed. */
++static int aic_hash_algo_len(const X509_ALGOR *alg, int *want)
++{
++    const ASN1_OBJECT *oid;
++    if (alg == NULL || alg->algorithm == NULL) {
++        *want = 32;
++        return 1;
++    }
++    oid = alg->algorithm;
++    if (aic_oid_is(oid, "2.16.840.1.101.3.4.2.1")
++        || aic_oid_is(oid, "2.16.840.1.101.3.4.2.8")) {
++        *want = 32;
++        return 1;
++    }
++    if (aic_oid_is(oid, "2.16.840.1.101.3.4.2.2")
++        || aic_oid_is(oid, "2.16.840.1.101.3.4.2.9")) {
++        *want = 48;
++        return 1;
++    }
++    if (aic_oid_is(oid, "2.16.840.1.101.3.4.2.3")
++        || aic_oid_is(oid, "2.16.840.1.101.3.4.2.10")) {
++        *want = 64;
++        return 1;
++    }
++    return 0;
++}
++
++/* DelegationDepthControl ::= SEQUENCE { chainDepth INTEGER, maxDepth INTEGER } */
++static int aic_parse_ddc(const ASN1_OCTET_STRING *value, long *chain_depth,
++                         long *max_depth)
++{
++    const unsigned char *p, *end, *seq_end;
++    long len;
++    int tag, xclass, ret;
++    ASN1_INTEGER *a = NULL, *b = NULL;
++
++    if (value == NULL || value->data == NULL || value->length <= 0)
++        return 0;
++    p = value->data;
++    end = p + value->length;
++    ret = ASN1_get_object(&p, &len, &tag, &xclass, value->length);
++    if ((ret & 0x80) != 0 || (ret & 0x01) != 0
++        || xclass != V_ASN1_UNIVERSAL || tag != V_ASN1_SEQUENCE
++        || len < 0 || p + len != end)
++        return 0;
++    seq_end = p + len;
++    if (p == seq_end)
++        return 0;
++    a = d2i_ASN1_INTEGER(NULL, &p, (long)(seq_end - p));
++    if (a == NULL || p == seq_end) {
++        ASN1_INTEGER_free(a);
++        return 0;
++    }
++    b = d2i_ASN1_INTEGER(NULL, &p, (long)(seq_end - p));
++    if (b == NULL || p != seq_end) {
++        ASN1_INTEGER_free(a);
++        ASN1_INTEGER_free(b);
++        return 0;
++    }
++    *chain_depth = ASN1_INTEGER_get(a);
++    *max_depth = ASN1_INTEGER_get(b);
++    ASN1_INTEGER_free(a);
++    ASN1_INTEGER_free(b);
++    return 1;
++}
++
++static int aic_validate_caps(const STACK_OF(AIC_CAPABILITY) *caps,
++                             int is_constraint, const char **perr)
++{
++    int i, n = caps == NULL ? 0 : sk_AIC_CAPABILITY_num(caps);
++
++    for (i = 0; i < n; i++) {
++        AIC_CAPABILITY *c = sk_AIC_CAPABILITY_value(caps, i);
++        int sl, cl, pl;
++        if (c == NULL || c->schemeId == NULL || c->capabilityId == NULL) {
++            if (perr != NULL)
++                *perr = is_constraint ? "authorizationConstraints entry incomplete"
++                                      : "capabilities entry incomplete";
++            return 0;
++        }
++        sl = ASN1_STRING_length(c->schemeId);
++        cl = ASN1_STRING_length(c->capabilityId);
++        pl = c->parameters == NULL ? 0 : ASN1_STRING_length(c->parameters);
++        if (sl < 1 || sl > 128) {
++            if (perr != NULL)
++                *perr = is_constraint ? "authorizationConstraints schemeId length must be 1..128"
++                                      : "capability schemeId length must be 1..128";
++            return 0;
++        }
++        if (cl < 1 || cl > 256) {
++            if (perr != NULL)
++                *perr = is_constraint ? "authorizationConstraints capabilityId length must be 1..256"
++                                      : "capability capabilityId length must be 1..256";
++            return 0;
++        }
++        if (is_constraint) {
++            if (!aic_utf8_is(c->schemeId, "constraint")
++                && !aic_utf8_is(c->schemeId, "constraint-v1")
++                && !aic_utf8_is(c->schemeId, "varwof/constraint-v1")) {
++                if (perr != NULL)
++                    *perr = "authorizationConstraints schemeId must be constraint, constraint-v1, or varwof/constraint-v1";
++                return 0;
++            }
++            if (pl > 512) {
++                if (perr != NULL)
++                    *perr = "authorizationConstraints parameters length must be 0..512";
++                return 0;
++            }
++        } else {
++            if (aic_utf8_is(c->schemeId, "varwof/constraint-v1")) {
++                if (perr != NULL)
++                    *perr = "constraint scheme forbidden in capabilities";
++                return 0;
++            }
++            if (pl > 4096) {
++                if (perr != NULL)
++                    *perr = "capability parameters length must be 0..4096";
++                return 0;
++            }
++        }
++    }
++    return 1;
 +}
 +
 +/*
@@ -1044,9 +2278,28 @@ index 0000000..0713ede
 +        if (perr != NULL) *perr = "AIC is NULL";
 +        return 0;
 +    }
-+    if (aic->agentId == NULL || ASN1_STRING_length(aic->agentId) == 0) {
-+        if (perr != NULL) *perr = "AIC agentId is required";
++    /* AIC version is the DA TBS version axis (types v0.6.0): 0/1 = legacy
++     * DelegationAuthTBS without AgentKeyBinding, 2 = DA v2 agent binding.
++     * Any other value is rejected (fail-closed). */
++    {
++        long v = aic->version == NULL ? 0 : ASN1_INTEGER_get(aic->version);
++        if (v != 0 && v != 1 && v != 2) {
++            if (perr != NULL) *perr = "AIC version must be 0/1 (legacy) or 2 (agent key binding)";
++            return 0;
++        }
++    }
++    if (aic->agentId == NULL || ASN1_STRING_length(aic->agentId) < 1
++        || ASN1_STRING_length(aic->agentId) > 256) {
++        if (perr != NULL) *perr = "AIC agentId length must be 1..256";
 +        return 0;
++    }
++    if (aic->delegationMode != NULL) {
++        long dm = ASN1_INTEGER_get(aic->delegationMode);
++        if (dm != AIC_DELEGATION_AUTHORIZED
++            && dm != AIC_DELEGATION_REPRESENTATIVE) {
++            if (perr != NULL) *perr = "AIC delegationMode must be 0 or 1";
++            return 0;
++        }
 +    }
 +    if (aic->principalUid == NULL) {
 +        if (perr != NULL) *perr = "AIC principalUid is required";
@@ -1069,8 +2322,15 @@ index 0000000..0713ede
 +            if (perr != NULL) *perr = "principalUid.identifier length must be 1..256";
 +            return 0;
 +        }
-+        if (kl < 1 || kl > 64) {
-+            if (perr != NULL) *perr = "principalUid.keyHash length must be 1..64";
++        int want_hash = 32;
++        if (!aic_hash_algo_len(aic->principalUid->hashAlgo, &want_hash)) {
++            if (perr != NULL)
++                *perr = "principalUid.hashAlgo unsupported keyHash algorithm";
++            return 0;
++        }
++        if (kl != want_hash) {
++            if (perr != NULL)
++                *perr = "principalUid.keyHash length does not match hashAlgo output length";
 +            return 0;
 +        }
 +    }
@@ -1109,9 +2369,36 @@ index 0000000..0713ede
 +        if (perr != NULL) *perr = "delegationAuth signature incomplete";
 +        return 0;
 +    }
++    if (aic->delegationAuthorization->signatureAlgorithm->algorithm != NULL
++        && AIC_is_pqc_signature_oid(
++               aic->delegationAuthorization->signatureAlgorithm->algorithm)) {
++        const ASN1_OBJECT *sigobj = NULL;
++        int sigptype = V_ASN1_UNDEF;
++        X509_ALGOR_get0(&sigobj, &sigptype, NULL,
++                        aic->delegationAuthorization->signatureAlgorithm);
++        if (sigptype != V_ASN1_UNDEF) {
++            if (perr != NULL)
++                *perr = "delegationAuth signatureAlgorithm parameters must be absent for PQC";
++            return 0;
++        }
++    }
 +    if (aic->delegationAuthorization->timestamp == NULL) {
 +        if (perr != NULL) *perr = "delegationAuth.timestamp is required";
 +        return 0;
++    }
++    if (aic->delegationAuthorization->requestedLifetime == NULL) {
++        if (perr != NULL) *perr = "delegationAuth.requestedLifetime is required";
++        return 0;
++    } else {
++        long lifetime = ASN1_INTEGER_get(
++            aic->delegationAuthorization->requestedLifetime);
++        if (lifetime == 0)
++            lifetime = 3600;
++        if (lifetime < 1 || lifetime > 86400) {
++            if (perr != NULL)
++                *perr = "delegationAuth.requestedLifetime must be 1..86400";
++            return 0;
++        }
 +    }
 +    n = aic->capabilities == NULL ? 0 : sk_AIC_CAPABILITY_num(aic->capabilities);
 +    if (n > AIC_MAX_CAPABILITIES) {
@@ -1125,27 +2412,56 @@ index 0000000..0713ede
 +            if (perr != NULL) *perr = "authorizationConstraints count exceeds max 32";
 +            return 0;
 +        }
-+        for (i = 0; i < nc; i++) {
-+            AIC_CAPABILITY *c = sk_AIC_CAPABILITY_value(aic->authorizationConstraints, i);
-+            const char *sid = c->schemeId == NULL ? "" :
-+                (const char *)ASN1_STRING_get0_data(c->schemeId);
-+            if (strcmp(sid, "constraint") != 0 && strcmp(sid, "constraint-v1") != 0) {
-+                if (perr != NULL) *perr = "authorizationConstraints schemeId must be constraint or constraint-v1";
-+                return 0;
-+            }
-+        }
-+        for (i = 0; i < n; i++) {
-+            AIC_CAPABILITY *c = sk_AIC_CAPABILITY_value(aic->capabilities, i);
-+            const char *sid = c->schemeId == NULL ? "" :
-+                (const char *)ASN1_STRING_get0_data(c->schemeId);
-+            if (strcmp(sid, "constraint") == 0 || strcmp(sid, "constraint-v1") == 0) {
-+                if (perr != NULL) *perr = "constraint scheme forbidden in capabilities";
-+                return 0;
-+            }
-+        }
 +        if (n == 0 && nc == 0) {
 +            if (perr != NULL) *perr = "capabilities and authorizationConstraints must not both be empty";
 +            return 0;
++        }
++        if (!aic_validate_caps(aic->capabilities, 0, perr))
++            return 0;
++        if (!aic_validate_caps(aic->authorizationConstraints, 1, perr))
++            return 0;
++    }
++    {
++        int ne = aic->extensions == NULL ? 0 : sk_AIC_EXTFIELD_num(aic->extensions);
++        if (ne > 32) {
++            if (perr != NULL) *perr = "extensions count exceeds max 32";
++            return 0;
++        }
++        for (i = 0; i < ne; i++) {
++            AIC_EXTFIELD *ext = sk_AIC_EXTFIELD_value(aic->extensions, i);
++            if (ext == NULL || ext->extnID == NULL || ext->extnValue == NULL) {
++                if (perr != NULL) *perr = "extensions entry incomplete";
++                return 0;
++            }
++            if (ext->critical && !aic_is_known_extension(ext->extnID)) {
++                if (perr != NULL)
++                    *perr = "extensions has unknown critical OID";
++                return 0;
++            }
++            if (aic_oid_is(ext->extnID, AIC_OID_DDC)) {
++                long chain_depth = 0, max_depth = 0;
++                if (!aic_parse_ddc(ext->extnValue, &chain_depth, &max_depth)) {
++                    if (perr != NULL)
++                        *perr = "DelegationDepthControl malformed";
++                    return 0;
++                }
++                if (chain_depth < 0 || chain_depth > 255
++                    || max_depth < 0 || max_depth > 255) {
++                    if (perr != NULL)
++                        *perr = "DelegationDepthControl chainDepth/maxDepth out of range";
++                    return 0;
++                }
++                if (chain_depth != 0) {
++                    if (perr != NULL)
++                        *perr = "DelegationDepthControl chainDepth not supported: single-level delegation only";
++                    return 0;
++                }
++                if (chain_depth > max_depth) {
++                    if (perr != NULL)
++                        *perr = "DelegationDepthControl chainDepth exceeds maxDepth";
++                    return 0;
++                }
++            }
 +        }
 +    }
 +    return 1;
@@ -1155,6 +2471,7 @@ index 0000000..0713ede
 + * ── config support (v2i) and text printing (i2v) ─────────────────────────
 + *
 + * v2i parses a [ aic ] section:
++ *   version               = 1 | 2     (DA TBS version; default 1)
 + *   agentId                = agent-7
 + *   principalUid           = realm:identifier:keyFingerprint
 + *   delegationMode         = authorized | representative
@@ -1279,6 +2596,14 @@ index 0000000..0713ede
 +                ? AIC_DELEGATION_REPRESENTATIVE : AIC_DELEGATION_AUTHORIZED;
 +            if (!ASN1_INTEGER_set(aic->delegationMode, dm))
 +                goto err;
++        } else if (strcmp(cnf->name, "version") == 0) {
++            /* DA TBS version axis (types v0.6.0): 1 = legacy, 2 = agent key
++             * binding. Default is 1 (set above). */
++            long v = atol(cnf->value);
++            if (v != 1 && v != 2 && v != 0)
++                goto err;
++            if (!ASN1_INTEGER_set(aic->version, (int)v))
++                goto err;
 +        } else if (strcmp(cnf->name, "capability") == 0) {
 +            if (aic->capabilities == NULL
 +                && (aic->capabilities = sk_AIC_CAPABILITY_new_null()) == NULL)
@@ -1332,6 +2657,14 @@ index 0000000..0713ede
 +    (void)method;
 +    if (aic == NULL)
 +        return NULL;
++
++    {
++        long v = aic->version == NULL ? 1 : ASN1_INTEGER_get(aic->version);
++        char num[16];
++        snprintf(num, sizeof(num), "%ld", v);
++        if (!X509V3_add_value("version", num, &extlist))
++            return NULL;
++    }
 +
 +    {
 +        char *s = asn1_str_to_c(aic->agentId);
@@ -1482,10 +2815,9 @@ index 0000000..0713ede
 +};
 diff --git a/crypto/x509/v3_aic.h b/crypto/x509/v3_aic.h
 new file mode 100644
-index 0000000..5e09f30
 --- /dev/null
 +++ b/crypto/x509/v3_aic.h
-@@ -0,0 +1,164 @@
+@@ -0,0 +1,189 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Jijie Wei (varwof)
 + * SPDX-License-Identifier: Apache-2.0
@@ -1530,6 +2862,25 @@ index 0000000..5e09f30
 +} AIC_REASON;
 +
 +DECLARE_ASN1_FUNCTIONS(AIC_REASON)
++
++/*
++ * AIC_AGENTKEYBINDING — DA version 2 agent SPKI binding (types v0.6.0).
++ * ASN.1 SEQUENCE {
++ *   keyHash  OCTET STRING (SIZE(32)),
++ *   hashAlgo [0] EXPLICIT AlgorithmIdentifier OPTIONAL
++ * }
++ * AIC -03 requires hashAlgo to be explicitly SHA-256 and keyHash to be
++ * exactly 32 bytes; omitted or other algorithms fail closed. Present only
++ * inside DelegationAuthTBS [1] for DA version 2 — it binds the delegation to
++ * the agent key actually being certified, closing the "swap a different
++ * agent key under the same DA" attack.
++ */
++typedef struct AIC_AGENTKEYBINDING_st {
++    ASN1_OCTET_STRING *keyHash;
++    X509_ALGOR *hashAlgo;    /* [0] EXPLICIT, OPTIONAL */
++} AIC_AGENTKEYBINDING;
++
++DECLARE_ASN1_FUNCTIONS(AIC_AGENTKEYBINDING)
 +
 +/*
 + * AIC_CAPABILITY — a single capability.
@@ -1600,6 +2951,7 @@ index 0000000..5e09f30
 +} AIC_EXTFIELD;
 +
 +DECLARE_ASN1_FUNCTIONS(AIC_EXTFIELD)
++DEFINE_STACK_OF(AIC_EXTFIELD)
 +
 +/*
 + * AIC — the X.509v3 extension ASN.1 structure.
@@ -1636,6 +2988,11 @@ index 0000000..5e09f30
 + */
 +int AIC_validate(const AIC *aic, const char **perr);
 +
++/* True when obj is a pure ML-DSA (RFC 9881) or Composite ML-DSA (RFC 10073)
++ * signature algorithm OID. Used by AIC_validate to require absent
++ * AlgorithmIdentifier parameters. */
++int AIC_is_pqc_signature_oid(const ASN1_OBJECT *obj);
++
 +/* Convenience accessors (safe on NULL/absent). */
 +const AIC_PRINCIPALUID *AIC_get_principalUid(const AIC *aic);
 +const STACK_OF(AIC_CAPABILITY) *AIC_get_capabilities(const AIC *aic);
@@ -1650,6 +3007,141 @@ index 0000000..5e09f30
 +# endif
 +
 +#endif
+diff --git a/crypto/x509/v3_purp.c b/crypto/x509/v3_purp.c
+index 3c1bdd8..07c3406 100644
+--- a/crypto/x509/v3_purp.c
++++ b/crypto/x509/v3_purp.c
+@@ -13,6 +13,7 @@
+ #include <openssl/x509v3.h>
+ #include <openssl/x509_vfy.h>
+ #include "crypto/x509.h"
++#include "aic_verify.h"
+ #include "internal/tsan_assist.h"
+ #include "x509_local.h"
+ 
+@@ -599,7 +600,9 @@ int ossl_x509v3_cache_extensions(X509 *x)
+         x->ex_flags |= EXFLAG_SI; /* Cert is self-issued */
+         if (X509_check_akid(x, x->akid) == X509_V_OK /* SKID matches AKID */
+             /* .. and the signature alg matches the PUBKEY alg: */
+-            && check_sig_alg_match(X509_get0_pubkey(x), x) == X509_V_OK)
++            && (AIC_cert_has_composite_spki(x)
++                    ? AIC_check_composite_sig_alg_match(x, x)
++                    : check_sig_alg_match(X509_get0_pubkey(x), x) == X509_V_OK))
+             x->ex_flags |= EXFLAG_SS; /* indicate self-signed */
+         /* This is very related to ossl_x509_likely_issued(x, x) == X509_V_OK */
+     }
+@@ -1016,7 +1019,13 @@ int ossl_x509_likely_issued(X509 *issuer, X509 *subject)
+         return ret;
+ 
+     /* Check if the subject signature alg matches the issuer's PUBKEY alg */
+-    return check_sig_alg_match(X509_get0_pubkey(issuer), subject);
++    {
++        EVP_PKEY *ipk = X509_get0_pubkey(issuer);
++        if (ipk == NULL && AIC_cert_has_composite_spki(issuer))
++            return AIC_check_composite_sig_alg_match(issuer, subject)
++                ? X509_V_OK : X509_V_ERR_SIGNATURE_ALGORITHM_MISMATCH;
++        return check_sig_alg_match(ipk, subject);
++    }
+ }
+ 
+ /*-
+diff --git a/crypto/x509/x509_vfy.c b/crypto/x509/x509_vfy.c
+index 0994c32..badbcc4 100644
+--- a/crypto/x509/x509_vfy.c
++++ b/crypto/x509/x509_vfy.c
+@@ -26,6 +26,7 @@
+ #include <openssl/core_names.h>
+ #include "internal/dane.h"
+ #include "crypto/x509.h"
++#include "aic_verify.h"
+ #include "x509_local.h"
+ 
+ /* CRL score values */
+@@ -95,9 +96,7 @@ static int null_callback(int ok, X509_STORE_CTX *e)
+  */
+ int X509_self_signed(X509 *cert, int verify_signature)
+ {
+-    EVP_PKEY *pkey;
+-
+-    if ((pkey = X509_get0_pubkey(cert)) == NULL) { /* handles cert == NULL */
++    if (cert == NULL) {
+         ERR_raise(ERR_LIB_X509, X509_R_UNABLE_TO_GET_CERTS_PUBLIC_KEY);
+         return -1;
+     }
+@@ -107,7 +106,7 @@ int X509_self_signed(X509 *cert, int verify_signature)
+         return 0;
+     if (!verify_signature)
+         return 1;
+-    return X509_verify(cert, pkey);
++    return AIC_verify_x509_cert_signature(cert, cert) > 0 ? 1 : 0;
+ }
+ 
+ /*
+@@ -1951,7 +1950,6 @@ static int internal_verify(X509_STORE_CTX *ctx)
+             && (xs != xi
+                 || ((ctx->param->flags & X509_V_FLAG_CHECK_SS_SIGNATURE) != 0
+                     && (xi->ex_flags & EXFLAG_SS) != 0))) {
+-            EVP_PKEY *pkey;
+             /*
+              * If the issuer's public key is not available or its key usage
+              * does not support issuing the subject cert, report the issuer
+@@ -1976,12 +1974,13 @@ static int internal_verify(X509_STORE_CTX *ctx)
+                 : ossl_x509_signing_allowed(xi, xs);
+ 
+             CB_FAIL_IF(ret != X509_V_OK, ctx, xi, issuer_depth, ret);
+-            if ((pkey = X509_get0_pubkey(xi)) == NULL) {
+-                CB_FAIL_IF(1, ctx, xi, issuer_depth,
+-                    X509_V_ERR_UNABLE_TO_DECODE_ISSUER_PUBLIC_KEY);
+-            } else {
+-                CB_FAIL_IF(X509_verify(xs, pkey) <= 0,
+-                    ctx, xs, n, X509_V_ERR_CERT_SIGNATURE_FAILURE);
++            {
++                int v = AIC_verify_x509_cert_signature(xs, xi);
++                if (v <= 0)
++                    CB_FAIL_IF(1, ctx, v < 0 ? xi : xs,
++                        v < 0 ? issuer_depth : n,
++                        v < 0 ? X509_V_ERR_UNABLE_TO_DECODE_ISSUER_PUBLIC_KEY
++                              : X509_V_ERR_CERT_SIGNATURE_FAILURE);
+             }
+         }
+ 
+@@ -2148,8 +2147,13 @@ int X509_get_pubkey_parameters(EVP_PKEY *pkey, STACK_OF(X509) *chain)
+         return 1;
+ 
+     for (i = 0; i < sk_X509_num(chain); i++) {
+-        ktmp = X509_get0_pubkey(sk_X509_value(chain, i));
++        X509 *cert = sk_X509_value(chain, i);
++        ktmp = X509_get0_pubkey(cert);
+         if (ktmp == NULL) {
++            if (AIC_cert_has_composite_spki(cert)) {
++                ktmp = NULL;
++                continue;
++            }
+             ERR_raise(ERR_LIB_X509, X509_R_UNABLE_TO_GET_CERTS_PUBLIC_KEY);
+             return 0;
+         }
+@@ -3704,7 +3708,10 @@ static int check_key_level(X509_STORE_CTX *ctx, EVP_PKEY *pkey)
+  */
+ static int check_cert_key_level(X509_STORE_CTX *ctx, X509 *cert)
+ {
+-    return check_key_level(ctx, X509_get0_pubkey(cert));
++    EVP_PKEY *pkey = X509_get0_pubkey(cert);
++    if (pkey == NULL && AIC_cert_has_composite_spki(cert))
++        return 1;
++    return check_key_level(ctx, pkey);
+ }
+ 
+ /*-
+@@ -3718,6 +3725,9 @@ static int check_curve(X509 *cert)
+     EVP_PKEY *pkey = X509_get0_pubkey(cert);
+     int ret, val;
+ 
++    /* Composite ML-DSA keys have no EC explicit parameters to check. */
++    if (pkey == NULL && AIC_cert_has_composite_spki(cert))
++        return 1;
+     /* Unsupported or malformed key */
+     if (pkey == NULL)
+         return -1;
 diff --git a/include/openssl/obj_mac.h b/include/openssl/obj_mac.h
 index bbce70f..cfb774e 100644
 --- a/include/openssl/obj_mac.h
@@ -1676,10 +3168,9 @@ index bbce70f..cfb774e 100644
  
  #ifndef OPENSSL_NO_DEPRECATED_3_0
 diff --git a/util/libcrypto.num b/util/libcrypto.num
-index ceb4948..6c0f161 100644
 --- a/util/libcrypto.num
 +++ b/util/libcrypto.num
-@@ -5924,3 +5924,54 @@ OSSL_AA_DIST_POINT_free                 6051	3_5_0	EXIST::FUNCTION:
+@@ -5924,3 +5924,58 @@
  OSSL_AA_DIST_POINT_new                  6052	3_5_0	EXIST::FUNCTION:
  OSSL_AA_DIST_POINT_it                   6053	3_5_0	EXIST::FUNCTION:
  PEM_ASN1_write_bio_ctx                  6054	3_5_0	EXIST::FUNCTION:
@@ -1734,3 +3225,7 @@ index ceb4948..6c0f161 100644
 +v2i_AIC                                 6103	3_5_0	EXIST::FUNCTION:
 +X509_VERIFY_PARAM_get_aic_flags         6104	3_5_0	EXIST::FUNCTION:
 +X509_VERIFY_PARAM_set_aic_flags         6105	3_5_0	EXIST::FUNCTION:
++AIC_verify_da_ex                         6106	3_5_0	EXIST::FUNCTION:
++AIC_verify_da_spki                       6107	3_5_0	EXIST::FUNCTION:
++AIC_verify_x509_cert_signature         6108	3_5_0	EXIST::FUNCTION:
++AIC_validate_spiffe_agent_id             6109	3_5_0	EXIST::FUNCTION:

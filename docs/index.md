@@ -19,13 +19,14 @@ Language: [English](#) · [中文](zh-CN/index.md)
 | Document | Contents |
 |----------|----------|
 | [patch.md](patch.md) | Why a patch instead of a provider; the file-by-file diff; OID/symbol regeneration and the `make gen-patch` workflow |
+| [clc-conformance-notes.md](clc-conformance-notes.md) | Known C / Go reference / draft divergences in the CLC implementation, recorded for a future draft + Go update |
 
 ## Usage
 
 | Document | Contents |
 |----------|----------|
 | [config.md](config.md) | Issuing an AIC certificate from an OpenSSL config file (`-extfile`): fields, NCONF pitfalls, full example |
-| [cli.md](cli.md) | `openaic-tool` reference: `print` / `verify`, all options and exit codes |
+| [cli.md](cli.md) | `openaic-tool` reference: `print` / `verify` / `verify-jwt` / `cert-jwk` / `spiffe` |
 
 ## Quick entry points
 

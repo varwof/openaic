@@ -10,3 +10,4 @@
 
 # Go
 /test/vectors/out/
+/test/verify_jwt/out/
