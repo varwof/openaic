@@ -116,9 +116,10 @@ index 06fe6f4..327a59e 100644
 +1 3 6 1 4 1 66257 1 1 : aic : AIC
 diff --git a/crypto/x509/aic_verify.c b/crypto/x509/aic_verify.c
 new file mode 100644
+index 0000000..90ed8f3
 --- /dev/null
 +++ b/crypto/x509/aic_verify.c
-@@ -0,0 +1,1494 @@
+@@ -0,0 +1,1501 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Jijie Wei (varwof)
 + * SPDX-License-Identifier: Apache-2.0
@@ -1133,22 +1134,8 @@ new file mode 100644
 +    if (da == NULL || pu == NULL || aic == NULL || userPub == NULL)
 +        return 0;
 +
-+    version = aic->version == NULL ? 0 : (int)ASN1_INTEGER_get(aic->version);
++    version = aic->version == NULL ? 1 : (int)ASN1_INTEGER_get(aic->version);
 +    switch (version) {
-+    case 0:
-+        /* Unspecified: try v2 first (harder target, needs agent SPKI), then
-+         * fall back to v1 so pre-v0.6.0 certs still verify. Mirrors core. */
-+        if (agentSPKI != NULL && agentSPKILen > 0
-+            && aic_verify_da_one(da, pu, aic, userPub, 2,
-+                                 agentSPKI, agentSPKILen)) {
-+            if (daVersion != NULL) *daVersion = 2;
-+            return 1;
-+        }
-+        if (aic_verify_da_one(da, pu, aic, userPub, 1, NULL, 0)) {
-+            if (daVersion != NULL) *daVersion = 1;
-+            return 1;
-+        }
-+        return 0;
 +    case 1:
 +        ok = aic_verify_da_one(da, pu, aic, userPub, 1, NULL, 0);
 +        if (ok && daVersion != NULL) *daVersion = 1;
@@ -1182,21 +1169,8 @@ new file mode 100644
 +        || userSPKILen == 0)
 +        return 0;
 +
-+    version = aic->version == NULL ? 0 : (int)ASN1_INTEGER_get(aic->version);
++    version = aic->version == NULL ? 1 : (int)ASN1_INTEGER_get(aic->version);
 +    switch (version) {
-+    case 0:
-+        if (agentSPKI != NULL && agentSPKILen > 0
-+            && aic_verify_da_one_spki(da, pu, aic, userSPKI, userSPKILen, 2,
-+                                      agentSPKI, agentSPKILen)) {
-+            if (daVersion != NULL) *daVersion = 2;
-+            return 1;
-+        }
-+        if (aic_verify_da_one_spki(da, pu, aic, userSPKI, userSPKILen, 1,
-+                                   NULL, 0)) {
-+            if (daVersion != NULL) *daVersion = 1;
-+            return 1;
-+        }
-+        return 0;
 +    case 1:
 +        ok = aic_verify_da_one_spki(da, pu, aic, userSPKI, userSPKILen, 1,
 +                                    NULL, 0);
@@ -1278,14 +1252,13 @@ new file mode 100644
 +int AIC_validate_spiffe_agent_id(const char *spiffe_id, const char *agent_id)
 +{
 +    const char *host, *slash, *path, *last, *seg;
-+    size_t plen;
++    size_t hlen, plen, i;
++    int has_dot = 0;
 +
 +    if (spiffe_id == NULL || spiffe_id[0] == '\0')
 +        return 1;
 +    if (agent_id == NULL || agent_id[0] == '\0')
 +        return 0;
-+    if (strcmp(agent_id, spiffe_id) == 0)
-+        return 1;
 +    if (strncmp(spiffe_id, "spiffe://", 9) != 0)
 +        return 0;
 +    host = spiffe_id + 9;
@@ -1294,12 +1267,35 @@ new file mode 100644
 +    slash = strchr(host, '/');
 +    if (slash == NULL)
 +        return 0;
++    hlen = (size_t)(slash - host);
++    if (hlen == 0 || hlen > 255)
++        return 0;
++    for (i = 0; i < hlen; i++) {
++        unsigned char c = (unsigned char)host[i];
++        char lc = (char)((c >= 'A' && c <= 'Z') ? c + ('a' - 'A') : c);
++        if (!((lc >= 'a' && lc <= 'z') || (lc >= '0' && lc <= '9') ||
++              lc == '-' || lc == '_' || lc == '.'))
++            return 0;
++        if (lc == '.')
++            has_dot = 1;
++    }
++    if (!has_dot || host[0] == '.' || host[hlen - 1] == '.')
++        return 0;
++    if (strstr(host, "..") != NULL)
++        return 0;
 +    path = slash + 1;
 +    plen = strlen(path);
-+    if (path[0] == '\0' || plen == 0 || path[plen - 1] == '/')
++    if (plen == 0 || path[plen - 1] == '/')
 +        return 0;
 +    if (strchr(path, '?') != NULL || strchr(path, '#') != NULL)
 +        return 0;
++    for (i = 0; i < plen; i++) {
++        unsigned char c = (unsigned char)path[i];
++        if (c <= 0x20 || c == 0x7f || c == '\\')
++            return 0;
++    }
++    if (strcmp(agent_id, spiffe_id) == 0)
++        return 1;
 +    last = strrchr(path, '/');
 +    seg = last != NULL ? last + 1 : path;
 +    if (seg[0] == '\0')
@@ -1323,8 +1319,13 @@ new file mode 100644
 +            const ASN1_IA5STRING *uri = gn->d.uniformResourceIdentifier;
 +            int len = ASN1_STRING_length(uri);
 +            const unsigned char *data = ASN1_STRING_get0_data(uri);
-+            if (len > 0 && data != NULL && (size_t)len < outcap
-+                && len >= 9 && CRYPTO_memcmp(data, "spiffe://", 9) == 0) {
++            if (len > 0 && data != NULL && len >= 9 &&
++                CRYPTO_memcmp(data, "spiffe://", 9) == 0) {
++                if ((size_t)len >= outcap ||
++                    memchr(data, '\0', (size_t)len) != NULL) {
++                    found = -1;
++                    break;
++                }
 +                memcpy(out, data, (size_t)len);
 +                out[len] = '\0';
 +                found = 1;
@@ -1349,7 +1350,7 @@ new file mode 100644
 +static int aic_cert_spki_is_pqc(X509 *cert)
 +{
 +    X509_PUBKEY *spki;
-+    const ASN1_OBJECT *alg = NULL;
++    ASN1_OBJECT *alg = NULL;
 +    if (cert == NULL)
 +        return 0;
 +    spki = X509_get_X509_PUBKEY(cert);
@@ -1380,6 +1381,8 @@ new file mode 100644
 + * in docs/verify.md.
 + */
 +
++#define AIC_REPLAY_MAX_ENTRIES 65536
++
 +struct aic_replay_ctx_st {
 +    unsigned char (*nonces)[32];
 +    size_t n, cap;
@@ -1405,6 +1408,8 @@ new file mode 100644
 +    unsigned char (*p)[32];
 +    if (ctx == NULL || nonce_len != 32)
 +        return 0;
++    if (ctx->n >= AIC_REPLAY_MAX_ENTRIES)
++        return 0; /* fail closed at the replay-cache bound */
 +    for (i = 0; i < ctx->n; i++) {
 +        if (CRYPTO_memcmp(ctx->nonces[i], nonce, 32) == 0)
 +            return 0;  /* replay */
@@ -1446,17 +1451,6 @@ new file mode 100644
 +    if (!AIC_validate(aic, NULL))
 +        goto fail;
 +
-+    if (flags & AIC_VERIFY_REPLAY) {
-+        da = AIC_get_delegationAuthorization(aic);
-+        if (da != NULL && da->nonce != NULL) {
-+            AIC_REPLAY_CTX *rcache = opts != NULL ? opts->replay : NULL;
-+            if (rcache == NULL)
-+                goto fail;
-+            if (!AIC_replay_check(rcache, da->nonce->data, da->nonce->length))
-+                goto fail;
-+        }
-+    }
-+
 +    if (flags & AIC_VERIFY_CHECK_SPIFFE) {
 +        char spiffe_san[512];
 +        char agent_buf[257];
@@ -1465,8 +1459,9 @@ new file mode 100644
 +            goto fail;
 +        memcpy(agent_buf, ASN1_STRING_get0_data(aic->agentId), (size_t)alen);
 +        agent_buf[alen] = '\0';
-+        if (aic_cert_spiffe_san(cert, spiffe_san, sizeof spiffe_san)
-+            && !AIC_validate_spiffe_agent_id(spiffe_san, agent_buf))
++        int san_rc = aic_cert_spiffe_san(cert, spiffe_san, sizeof spiffe_san);
++        if (san_rc < 0 ||
++            (san_rc > 0 && !AIC_validate_spiffe_agent_id(spiffe_san, agent_buf)))
 +            goto fail;
 +    }
 +
@@ -1519,6 +1514,19 @@ new file mode 100644
 +            OPENSSL_free(uspki);
 +            OPENSSL_free(aspki);
 +            if (!ok)
++                goto fail;
++        }
++    }
++
++    /* Replay state is updated only after all AIC/DA/SPKI checks pass, so a
++     * forged or invalid certificate cannot pre-burn a legitimate nonce. */
++    if (flags & AIC_VERIFY_REPLAY) {
++        da = AIC_get_delegationAuthorization(aic);
++        if (da != NULL && da->nonce != NULL) {
++            AIC_REPLAY_CTX *rcache = opts != NULL ? opts->replay : NULL;
++            if (rcache == NULL)
++                goto fail;
++            if (!AIC_replay_check(rcache, da->nonce->data, da->nonce->length))
 +                goto fail;
 +        }
 +    }
@@ -1615,6 +1623,7 @@ new file mode 100644
 +}
 diff --git a/crypto/x509/aic_verify.h b/crypto/x509/aic_verify.h
 new file mode 100644
+index 0000000..5443127
 --- /dev/null
 +++ b/crypto/x509/aic_verify.h
 @@ -0,0 +1,159 @@
@@ -1814,9 +1823,10 @@ index a05213e..b9902f8 100644
  /* Number of standard extensions */
 diff --git a/crypto/x509/v3_aic.c b/crypto/x509/v3_aic.c
 new file mode 100644
+index 0000000..f157b74
 --- /dev/null
 +++ b/crypto/x509/v3_aic.c
-@@ -0,0 +1,996 @@
+@@ -0,0 +1,997 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Jijie Wei (varwof)
 + * SPDX-License-Identifier: Apache-2.0
@@ -2278,13 +2288,14 @@ new file mode 100644
 +        if (perr != NULL) *perr = "AIC is NULL";
 +        return 0;
 +    }
-+    /* AIC version is the DA TBS version axis (types v0.6.0): 0/1 = legacy
-+     * DelegationAuthTBS without AgentKeyBinding, 2 = DA v2 agent binding.
-+     * Any other value is rejected (fail-closed). */
++    /* AIC version is the DA TBS version axis (types v0.6.0): 1 = legacy
++     * DelegationAuthTBS without AgentKeyBinding (ASN.1 DEFAULT 1), 2 = DA v2
++     * agent binding.  Any other value (including explicit 0) is rejected
++     * fail-closed, matching the specification and Java/.NET SDKs. */
 +    {
-+        long v = aic->version == NULL ? 0 : ASN1_INTEGER_get(aic->version);
-+        if (v != 0 && v != 1 && v != 2) {
-+            if (perr != NULL) *perr = "AIC version must be 0/1 (legacy) or 2 (agent key binding)";
++        long v = aic->version == NULL ? 1 : ASN1_INTEGER_get(aic->version);
++        if (v != 1 && v != 2) {
++            if (perr != NULL) *perr = "AIC version must be 1 (legacy) or 2 (agent key binding)";
 +            return 0;
 +        }
 +    }
@@ -2600,7 +2611,7 @@ new file mode 100644
 +            /* DA TBS version axis (types v0.6.0): 1 = legacy, 2 = agent key
 +             * binding. Default is 1 (set above). */
 +            long v = atol(cnf->value);
-+            if (v != 1 && v != 2 && v != 0)
++            if (v != 1 && v != 2)
 +                goto err;
 +            if (!ASN1_INTEGER_set(aic->version, (int)v))
 +                goto err;
@@ -2815,6 +2826,7 @@ new file mode 100644
 +};
 diff --git a/crypto/x509/v3_aic.h b/crypto/x509/v3_aic.h
 new file mode 100644
+index 0000000..c1b074c
 --- /dev/null
 +++ b/crypto/x509/v3_aic.h
 @@ -0,0 +1,189 @@

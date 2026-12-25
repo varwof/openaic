@@ -1012,22 +1012,8 @@ int AIC_verify_da_ex(const AIC_DELEGATIONAUTH *da, const AIC_PRINCIPALUID *pu,
     if (da == NULL || pu == NULL || aic == NULL || userPub == NULL)
         return 0;
 
-    version = aic->version == NULL ? 0 : (int)ASN1_INTEGER_get(aic->version);
+    version = aic->version == NULL ? 1 : (int)ASN1_INTEGER_get(aic->version);
     switch (version) {
-    case 0:
-        /* Unspecified: try v2 first (harder target, needs agent SPKI), then
-         * fall back to v1 so pre-v0.6.0 certs still verify. Mirrors core. */
-        if (agentSPKI != NULL && agentSPKILen > 0
-            && aic_verify_da_one(da, pu, aic, userPub, 2,
-                                 agentSPKI, agentSPKILen)) {
-            if (daVersion != NULL) *daVersion = 2;
-            return 1;
-        }
-        if (aic_verify_da_one(da, pu, aic, userPub, 1, NULL, 0)) {
-            if (daVersion != NULL) *daVersion = 1;
-            return 1;
-        }
-        return 0;
     case 1:
         ok = aic_verify_da_one(da, pu, aic, userPub, 1, NULL, 0);
         if (ok && daVersion != NULL) *daVersion = 1;
@@ -1061,21 +1047,8 @@ int AIC_verify_da_spki(const AIC_DELEGATIONAUTH *da, const AIC_PRINCIPALUID *pu,
         || userSPKILen == 0)
         return 0;
 
-    version = aic->version == NULL ? 0 : (int)ASN1_INTEGER_get(aic->version);
+    version = aic->version == NULL ? 1 : (int)ASN1_INTEGER_get(aic->version);
     switch (version) {
-    case 0:
-        if (agentSPKI != NULL && agentSPKILen > 0
-            && aic_verify_da_one_spki(da, pu, aic, userSPKI, userSPKILen, 2,
-                                      agentSPKI, agentSPKILen)) {
-            if (daVersion != NULL) *daVersion = 2;
-            return 1;
-        }
-        if (aic_verify_da_one_spki(da, pu, aic, userSPKI, userSPKILen, 1,
-                                   NULL, 0)) {
-            if (daVersion != NULL) *daVersion = 1;
-            return 1;
-        }
-        return 0;
     case 1:
         ok = aic_verify_da_one_spki(da, pu, aic, userSPKI, userSPKILen, 1,
                                     NULL, 0);
@@ -1255,7 +1228,7 @@ static int aic_cert_outer_sig_is_pqc(X509 *cert)
 static int aic_cert_spki_is_pqc(X509 *cert)
 {
     X509_PUBKEY *spki;
-    const ASN1_OBJECT *alg = NULL;
+    ASN1_OBJECT *alg = NULL;
     if (cert == NULL)
         return 0;
     spki = X509_get_X509_PUBKEY(cert);

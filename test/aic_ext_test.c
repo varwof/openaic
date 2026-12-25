@@ -201,6 +201,19 @@ static void check_aic03_validation(X509 *agent)
           "requestedLifetime 0 defaults to 3600");
     AIC_free(aic);
 
+    /* AIC version: only 1 (legacy) and 2 (agent key binding) are valid. */
+    aic = fresh_aic(agent);
+    ASN1_INTEGER_set(aic->version, 0);
+    CHECK(AIC_validate(aic, &err) == 0,
+          "explicit AIC version 0 rejected");
+    AIC_free(aic);
+
+    aic = fresh_aic(agent);
+    ASN1_INTEGER_set(aic->version, 3);
+    CHECK(AIC_validate(aic, &err) == 0,
+          "AIC version 3 rejected");
+    AIC_free(aic);
+
     /* constraint scheme alias varwof/constraint-v1 is accepted; capability
      * with the reserved scheme is rejected. */
     aic = fresh_aic(agent);

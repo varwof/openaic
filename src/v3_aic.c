@@ -459,13 +459,14 @@ int AIC_validate(const AIC *aic, const char **perr)
         if (perr != NULL) *perr = "AIC is NULL";
         return 0;
     }
-    /* AIC version is the DA TBS version axis (types v0.6.0): 0/1 = legacy
-     * DelegationAuthTBS without AgentKeyBinding, 2 = DA v2 agent binding.
-     * Any other value is rejected (fail-closed). */
+    /* AIC version is the DA TBS version axis (types v0.6.0): 1 = legacy
+     * DelegationAuthTBS without AgentKeyBinding (ASN.1 DEFAULT 1), 2 = DA v2
+     * agent binding.  Any other value (including explicit 0) is rejected
+     * fail-closed, matching the specification and Java/.NET SDKs. */
     {
-        long v = aic->version == NULL ? 0 : ASN1_INTEGER_get(aic->version);
-        if (v != 0 && v != 1 && v != 2) {
-            if (perr != NULL) *perr = "AIC version must be 0/1 (legacy) or 2 (agent key binding)";
+        long v = aic->version == NULL ? 1 : ASN1_INTEGER_get(aic->version);
+        if (v != 1 && v != 2) {
+            if (perr != NULL) *perr = "AIC version must be 1 (legacy) or 2 (agent key binding)";
             return 0;
         }
     }
@@ -781,7 +782,7 @@ void *v2i_AIC(const X509V3_EXT_METHOD *method, X509V3_CTX *ctx,
             /* DA TBS version axis (types v0.6.0): 1 = legacy, 2 = agent key
              * binding. Default is 1 (set above). */
             long v = atol(cnf->value);
-            if (v != 1 && v != 2 && v != 0)
+            if (v != 1 && v != 2)
                 goto err;
             if (!ASN1_INTEGER_set(aic->version, (int)v))
                 goto err;
