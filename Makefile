@@ -98,7 +98,7 @@ openaic-tool: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
 	@$(CC) -o build/openaic-tool cmd/openaic-tool/main.c lib/openaic.c \
 		lib/cjson/cJSON.c src/aick_jwt.c src/aick_jwk.c src/aick_spiffe.c \
 		src/aick_plugin.c src/aick_jwt_bridge.c src/aick_nonce_file.c src/aick_digest.c \
-		-Ilib -Ilib/cjson -Isrc -DAICK_HAVE_OPENSSL \
+		-Ilib -Ilib/cjson -Isrc -Iclc -DAICK_HAVE_OPENSSL \
 		-I$(PATCH_DIR)/include -L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
 		-lcrypto -lssl -lm -Wall -Wextra -O2
 	@echo ">> openaic-tool built at build/openaic-tool"
@@ -144,9 +144,10 @@ test-aic: build test-helper
 .PHONY: gen-patch
 gen-patch:
 	@cd $(OPENSSL_SRC) && test -d .git || { echo ">> no surgery tree; run: extract+init"; exit 1; }
-	@cd $(OPENSSL_SRC) && git diff --binary HEAD~1..HEAD > $(CURDIR)/$(PATCH_FILE)
+	@cd $(OPENSSL_SRC) && test -z "$$(git status --porcelain)" || { echo ">> surgery tree has uncommitted changes; commit them first"; exit 1; }
+	@cd $(OPENSSL_SRC) && base=$$(git rev-list --max-parents=0 HEAD | tail -n 1) && git diff --binary $$base..HEAD > $(CURDIR)/$(PATCH_FILE)
 	@echo ">> wrote $(PATCH_FILE)"
-	@echo "   verify: git apply --check $(CURDIR)/$(PATCH_FILE)  # against pristine v3.5.7"
+	@echo "   verify: git apply --check $(CURDIR)/$(PATCH_FILE)  # against pristine v3.5.10"
 
 .PHONY: test-all
 test-all: test-clc test-aic test-verify-jwt

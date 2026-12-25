@@ -1,5 +1,5 @@
 #!/bin/sh
-# ci/build.sh — build OpenSSL 3.5.7 + AIC patch and run tests.
+# ci/build.sh — build OpenSSL 3.5.10 + AIC patch and run tests.
 # Mirrors `make build test cross` for environments without make (or as a
 # single step). Uses the SOCKS5 proxy when CONNECTION_PROXY is set.
 

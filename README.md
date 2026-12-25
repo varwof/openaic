@@ -16,7 +16,7 @@
 
 openaic adds native support for the Varwof **AIC** X.509v3 extension
 (`1.3.6.1.4.1.66257.1.1`, IANA PEN 66257) to OpenSSL **3.5 LTS** (baseline
-**3.5.7**, supported until 2030-04-08). AIC turns an ordinary end-entity
+**3.5.10**, supported until 2030-04-08). AIC turns an ordinary end-entity
 certificate into a machine-readable **delegation of authority**: the *agent*
 certificate carries a signed DelegationAuthorization (`DA`) from a *principal*
 user, together with capabilities, authorization constraints and an anti-replay
@@ -93,7 +93,7 @@ kept byte-compatible with those Go types (see [docs/asn1.md](docs/asn1.md)).
 
 ```
 openaic/
-├── patch/openssl-3.5.7-aic.patch   the distributable patch (source of truth;
+├── patch/openssl-3.5.10-aic.patch   the distributable patch (source of truth;
 │                                   regenerate via `make gen-patch`)
 ├── src/                            libcrypto AIC sources + public SDK helpers
 │   ├── v3_aic.c / v3_aic.h         extension method: ASN.1 + print + config v2i/i2v
@@ -115,11 +115,11 @@ openaic/
 ## Quick start
 
 ```sh
-make fetch        # download & sha256-verify the openssl-3.5.7 tarball
+make fetch        # download & sha256-verify the openssl-3.5.10 tarball
 make build        # unpack → copy surgery tree → Configure → make (serial)
-make test         # full OpenSSL test suite (4499 tests) + openaic tests
+make test         # full OpenSSL test suite + openaic tests
 make test-aic     # rebuild Go vectors + run AIC extension tests
-make gen-patch    # regenerate patch/openssl-3.5.7-aic.patch from the surgery tree
+make gen-patch    # regenerate patch/openssl-3.5.10-aic.patch from the surgery tree
 ```
 
 Notes:
@@ -138,7 +138,7 @@ Notes:
 ## 5-minute end-to-end check
 
 ```sh
-make fetch && make build        # patched OpenSSL 3.5.7
+make fetch && make build        # patched OpenSSL 3.5.10
 make test-aic                   # AIC extension tests (13 cases)
 ```
 

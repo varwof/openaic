@@ -52,8 +52,16 @@ expect_fail notyet 'step3: token not yet valid (nbf)'
 NOW=$(date +%s)
 expect_ok   notyet --now $((NOW + 3600))
 
-# negating with --now resurrects an expired token (in (iat, exp))
-expect_ok expired --now $((NOW - 300))
+# negating with --now resurrects an expired token (in (iat, exp));
+# derive the timestamp from the token itself so a slow test run stays stable.
+EXPIRED_NOW=$(python3 - "$OUT/expired.jwt" <<'PY'
+import base64, json, sys
+tok = open(sys.argv[1]).read().strip().split('.')[1]
+tok += '=' * (-len(tok) % 4)
+print(json.loads(base64.urlsafe_b64decode(tok))['exp'] - 10)
+PY
+)
+expect_ok expired --now "$EXPIRED_NOW"
 
 # forging/tampering attempts
 # (1) corrupt one base64url char of the signature segment

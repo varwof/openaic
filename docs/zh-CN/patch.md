@@ -1,13 +1,13 @@
 # OpenSSL 3.5 LTS AIC 补丁（patch/）
 
 
-**EN:** The single distributable patch (`patch/openssl-3.5.7-aic.patch`):
+**EN:** The single distributable patch (`patch/openssl-3.5.10-aic.patch`):
 file-by-file changes, why a patch instead of a provider, version strategy,
 and the `make gen-patch` workflow.
 
 ## 单一补丁文件
 
-`patch/openssl-3.5.7-aic.patch` 是唯一分发物，对 **OpenSSL 3.5.7 release
+`patch/openssl-3.5.10-aic.patch` 是唯一分发物，对 **OpenSSL 3.5.10 release
 tarball** 的源码树做如下改动：
 
 | 文件 | 改动 |
@@ -36,30 +36,30 @@ tarball** 的源码树做如下改动：
 
 ## 版本策略
 
-- 只打 **3.5 LTS**（基线 3.5.7，支持至 2030-04-08）。补丁按 tag 严格对应，
+- 只打 **3.5 LTS**（基线 3.5.10，支持至 2030-04-08）。补丁按 tag 严格对应，
   升级补丁版本时重新生成 `git diff` 并跑全量测试。
 - 未来若需要 3.0 LTS：x509 在 3.0/3.5 差异极小，按 `git cherry-pick` 思路
   另出一份 `openssl-3.0-*.patch`。
 
 ## 从补丁构建与手术树
 
-`make build`（以及 `make test-aic`）会解压纯净的 **OpenSSL 3.5.7 release
-tarball** 到 `patch-dir/`，并直接应用 `patch/openssl-3.5.7-aic.patch`。
+`make build`（以及 `make test-aic`）会解压纯净的 **OpenSSL 3.5.10 release
+tarball** 到 `patch-dir/`，并直接应用 `patch/openssl-3.5.10-aic.patch`。
 补丁是构建的真相源，`make build` 总是使用最新分发物。
 
 `openssl-src/` 是维护者用于编写和再生成补丁的可选独立 git 仓库：
 
-- 第一个提交 = 纯净基线（3.5.7 tarball 解压后 `git add -A` 提交）；
+- 第一个提交 = 纯净基线（3.5.10 tarball 解压后 `git add -A` 提交）；
 - 后续提交 = AIC 手术改动（同步自本仓库 `src/` 以及 `x509_vfy.c` / `v3_purp.c` 钩子）；
-- `make gen-patch` 执行 `git diff --binary HEAD~1..HEAD` 生成统一补丁。
+- `make gen-patch` 执行 `git diff --binary <基线提交>..HEAD`（根提交是纯净的 3.5.10 基线）生成统一补丁。
 
 维护者本地保留手术树的独立备份；构建目标不依赖它。
 
 ```sh
 make build test           # pristine tarball + patch，全量验证
 make test-aic             # pristine tarball + patch + AIC/PQC 向量
-make gen-patch            # 再生成 patch/openssl-3.5.7-aic.patch
-git apply --check patch/openssl-3.5.7-aic.patch   # 对原始 3.5.7 树校验
+make gen-patch            # 再生成 patch/openssl-3.5.10-aic.patch
+git apply --check patch/openssl-3.5.10-aic.patch   # 对原始 3.5.10 树校验
 ```
 
 ## 维护注意（踩坑记录）
@@ -99,5 +99,5 @@ sed -e '1,8d' crypto/objects/obj_compat.h >> /tmp/h && mv /tmp/h include/openssl
 
 - `make fetch` 校验 tarball 的 SHA-256；
 - `make build` 在副本上构建；
-- CI（`ci/build.sh`）在干净的 3.5.7 源树上验证 `git apply --check` 全绿后再构建；
-- 全量 `make test` 运行 OpenSSL 344 个文件 4499 个用例 + openaic 测试。
+- CI（`ci/build.sh`）在干净的 3.5.10 源树上验证 `git apply --check` 全绿后再构建；
+- 全量 `make test` 运行 OpenSSL 上游测试套件加 openaic 测试。

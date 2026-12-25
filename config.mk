@@ -1,7 +1,7 @@
 # openaic build configuration
 
 # OpenSSL 3.5 LTS baseline
-OPENSSL_VERSION   := 3.5.7
+OPENSSL_VERSION   := 3.5.10
 OPENSSL_TARBALL   := openssl-$(OPENSSL_VERSION).tar.gz
 OPENSSL_URL_BASE  := https://github.com/openssl/openssl/releases/download/openssl-$(OPENSSL_VERSION)
 
@@ -13,7 +13,7 @@ CONNECTION_PROXY  ?=
 
 # Source layout
 OPENSSL_SRC      := openssl-src
-PATCH_FILE       := patch/openssl-3.5.7-aic.patch
+PATCH_FILE       := patch/openssl-3.5.10-aic.patch
 PATCH_DIR        := patch-dir
 INSTALL_PREFIX   := $(CURDIR)/build/install
 

@@ -8,7 +8,7 @@
 > 代码审查、移植、打包与平台测试。参与方式见
 > [CONTRIBUTING.md](https://github.com/varwof/.github/blob/main/CONTRIBUTING.md)（org 级）与下文"贡献"一节。
 
-openaic 让 OpenSSL **3.5 LTS**（基线 **3.5.7**，支持至 2030-04-08）原生支持
+openaic 让 OpenSSL **3.5 LTS**（基线 **3.5.10**，支持至 2030-04-08）原生支持
 Varwof **AIC** X.509v3 扩展（`1.3.6.1.4.1.66257.1.1`，IANA PEN 66257）。
 AIC 把一张普通的终端实体证书变成**机器可读的授权委托**：*代理（agent）*
 证书携带由*主体（principal）* 用户签名的 DelegationAuthorization（DA），
@@ -75,7 +75,7 @@ AIC（Authorization in Certificates）把授权证据直接嵌入证书，使网
 
 ```
 openaic/
-├── patch/openssl-3.5.7-aic.patch   可分发补丁（唯一真相源；`make gen-patch` 再生成）
+├── patch/openssl-3.5.10-aic.patch   可分发补丁（唯一真相源；`make gen-patch` 再生成）
 ├── src/                            libcrypto AIC 源 + 公开 SDK 辅助模块
 │   ├── v3_aic.c / v3_aic.h         扩展方法：ASN.1 + 打印 + config v2i/i2v
 │   ├── aic_verify.c / aic_verify.h 验证钩子（DA 验签 / SPKI 交叉校验 / replay）
@@ -95,11 +95,11 @@ openaic/
 ## 快速开始
 
 ```sh
-make fetch        # 下载并 sha256 校验 openssl-3.5.7 tarball
+make fetch        # 下载并 sha256 校验 openssl-3.5.10 tarball
 make build        # 解压 → 复制手术树 → Configure → make（串行）
-make test         # 完整 OpenSSL 测试套件（4499 用例）+ openaic 测试
+make test         # 完整 OpenSSL 测试套件 + openaic 测试
 make test-aic     # 重建 Go 向量 + 跑 AIC 扩展测试
-make gen-patch    # 从手术树再生成 patch/openssl-3.5.7-aic.patch
+make gen-patch    # 从手术树再生成 patch/openssl-3.5.10-aic.patch
 ```
 
 说明：
@@ -115,7 +115,7 @@ make gen-patch    # 从手术树再生成 patch/openssl-3.5.7-aic.patch
 ## 5 分钟端到端验证
 
 ```sh
-make fetch && make build        # 打补丁后的 OpenSSL 3.5.7
+make fetch && make build        # 打补丁后的 OpenSSL 3.5.10
 make test-aic                   # AIC 扩展测试（13 用例）
 ```
 

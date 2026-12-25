@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * aic_ext_test.c — OpenSSL-side unit tests for the AIC extension, compiled
- * against the patched 3.5.7 build and linked against libopenaic + cJSON.
+ * against the patched 3.5.10 build and linked against libopenaic + cJSON.
  *
  * Built by `make test-aic`; consumes test/vectors/out/ produced by the Go
  * side (cross consistency) and additionally round-trips DER through the ASN.1

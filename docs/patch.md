@@ -2,8 +2,8 @@
 
 ## The single patch file
 
-`patch/openssl-3.5.7-aic.patch` is the only distributable artifact. Against
-the **OpenSSL 3.5.7 release tarball** source tree it makes these changes:
+`patch/openssl-3.5.10-aic.patch` is the only distributable artifact. Against
+the **OpenSSL 3.5.10 release tarball** source tree it makes these changes:
 
 | File | Change |
 |------|--------|
@@ -33,7 +33,7 @@ the **OpenSSL 3.5.7 release tarball** source tree it makes these changes:
 
 ## Version strategy
 
-- Only **3.5 LTS** is targeted (baseline 3.5.7, supported until 2030-04-08).
+- Only **3.5 LTS** is targeted (baseline 3.5.10, supported until 2030-04-08).
   The patch corresponds strictly to the tag; on an OpenSSL patch release,
   regenerate the `git diff` and rerun the full test suite.
 - If 3.0 LTS is ever needed: x509 differs very little between 3.0/3.5, so a
@@ -41,19 +41,19 @@ the **OpenSSL 3.5.7 release tarball** source tree it makes these changes:
 
 ## Builds from the patch and the surgery tree
 
-`make build` (and `make test-aic`) extract the pristine **OpenSSL 3.5.7 release
-tarball** into `patch-dir/` and apply `patch/openssl-3.5.7-aic.patch` directly.
+`make build` (and `make test-aic`) extract the pristine **OpenSSL 3.5.10 release
+tarball** into `patch-dir/` and apply `patch/openssl-3.5.10-aic.patch` directly.
 The patch is therefore the build source of truth and `make build` always uses
 the latest distributable artifact.
 
 `openssl-src/` is an optional separate git repository used by maintainers to
 author and regenerate the patch:
 
-- first commit = pristine baseline (3.5.7 tarball extracted, `git add -A`);
+- first commit = pristine baseline (3.5.10 tarball extracted, `git add -A`);
 - subsequent commits = the AIC surgery (synced from this repo's `src/` plus the
   `x509_vfy.c` / `v3_purp.c` hooks);
-- `make gen-patch` runs `git diff --binary HEAD~1..HEAD` to produce the unified
-  patch.
+- `make gen-patch` runs `git diff --binary <baseline-commit>..HEAD` (the root
+  commit is the pristine 3.5.10 baseline) to produce the unified patch.
 
 Maintainers keep a local backup of the surgery tree; build targets do not
 depend on it.
@@ -61,8 +61,8 @@ depend on it.
 ```sh
 make build test           # pristine tarball + patch, full validation
 make test-aic             # pristine tarball + patch + AIC/PQC vectors
-make gen-patch            # regenerate patch/openssl-3.5.7-aic.patch
-git apply --check patch/openssl-3.5.7-aic.patch   # verify against pristine 3.5.7
+make gen-patch            # regenerate patch/openssl-3.5.10-aic.patch
+git apply --check patch/openssl-3.5.10-aic.patch   # verify against pristine 3.5.10
 ```
 
 ## Maintenance notes (lessons learned)
@@ -106,7 +106,6 @@ symbols must be appended to `util/libcrypto.num` (format
 
 - `make fetch` verifies the tarball SHA-256;
 - `make build` builds from a copy;
-- CI (`ci/build.sh`) verifies `git apply --check` on a pristine 3.5.7 tree
+- CI (`ci/build.sh`) verifies `git apply --check` on a pristine 3.5.10 tree
   before building;
-- full `make test` runs OpenSSL's 344 files / 4499 tests plus the openaic
-  tests.
+- full `make test` runs OpenSSL's upstream test suite plus the openaic tests.
