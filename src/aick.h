@@ -96,9 +96,11 @@ typedef struct aick_bearer_opts_st {
                              const aick_jwt_request_ctx_t *ctx,
                              char *reason, size_t rn, void *ud);
     void *capability_plugin_ud;
-    aick_jwt_nonce_check_fn nonce_check; /* DA nonce / outer jti replay hook */
+    aick_jwt_nonce_check_fn nonce_check; /* DA nonce replay hook */
     void *nonce_ud;
-    int check_outer_jti;           /* also call nonce_check(outer.jti) */
+    aick_jwt_nonce_check_fn jti_check;   /* optional outer jti replay hook */
+    void *jti_ud;
+    int check_outer_jti;           /* also call jti_check/nonce_check(outer.jti) */
     const cJSON *issuer_jwks;      /* resolve outer kid when pubkey == NULL */
     const cJSON *principal_jwks;   /* resolve DA kid when principal_key == NULL */
     const aick_jwt_plugin_registry_t *capability_plugins; /* scheme -> plugin */

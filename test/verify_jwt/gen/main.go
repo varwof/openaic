@@ -86,6 +86,12 @@ type pair struct {
 
 func mint(dir, name, iss, aud string, key crypto.Signer, pub any, alg string,
 	iatOffset, nbfOffset, expOffset time.Duration) error {
+	return mintWithHeader(dir, name, iss, aud, key, pub, alg, alg,
+		iatOffset, nbfOffset, expOffset)
+}
+
+func mintWithHeader(dir, name, iss, aud string, key crypto.Signer, pub any,
+	headerAlg, signAlg string, iatOffset, nbfOffset, expOffset time.Duration) error {
 	pkix, err := x509.MarshalPKIXPublicKey(pub)
 	if err != nil {
 		return err
@@ -110,12 +116,12 @@ func mint(dir, name, iss, aud string, key crypto.Signer, pub any, alg string,
 			Constraints:    []json.RawMessage{},
 		},
 	}
-	hb, _ := json.Marshal(header{Typ: "aic+jwt", Alg: alg, Kid: "k-" + name})
+	hb, _ := json.Marshal(header{Typ: "aic+jwt", Alg: headerAlg, Kid: "k-" + name})
 	pb, _ := json.Marshal(p)
 	input := b64u(hb) + "." + b64u(pb)
 
 	var sig []byte
-	switch alg {
+	switch signAlg {
 	case "ES256":
 		sk := key.(*ecdsa.PrivateKey)
 		digest := sha256.Sum256([]byte(input))
@@ -138,7 +144,7 @@ func mint(dir, name, iss, aud string, key crypto.Signer, pub any, alg string,
 			return err
 		}
 	default:
-		return fmt.Errorf("unhandled alg %s", alg)
+		return fmt.Errorf("unhandled alg %s", signAlg)
 	}
 
 	token := input + "." + b64u(sig)
@@ -177,6 +183,18 @@ func main() {
 		os.Exit(1)
 	}
 	pairs = append(pairs, pair{"rsa", rsaKey, &rsaKey.PublicKey, "PS256"})
+
+	// Regression tokens: EC keys/signatures must not be accepted under RSA
+	// JWS algorithm names (algorithm confusion).
+	for _, headerAlg := range []string{"RS256", "PS256", "PS384", "PS512"} {
+		name := "ec-" + strings.ToLower(headerAlg)
+		if err := mintWithHeader(*out, name, "https://issuer.example", "service-a",
+			es, &es.PublicKey, headerAlg, "ES256",
+			-60*time.Second, -30*time.Second, 3600*time.Second); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	}
 
 	for _, p := range pairs {
 		iss := "https://issuer.example"

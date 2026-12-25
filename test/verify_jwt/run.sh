@@ -69,7 +69,12 @@ PY
 expect_fail tamper 'step1: outer signature invalid' --key "$OUT/good.pub.pem"
 # (2) cross-key attempts
 expect_fail ed 'Ed25519 key' --key "$OUT/rsa.pub.pem"
-expect_fail rsa 'EVP_DigestVerifyInit failed' --key "$OUT/ed.pub.pem"
+expect_fail rsa 'RSA JWS algorithm requires an RSA key' --key "$OUT/ed.pub.pem"
+# EC key/signature must not be accepted under RSA/PSS algorithm names.
+expect_fail ec-rs256 'RSA JWS algorithm requires an RSA key'
+expect_fail ec-ps256 'RSA JWS algorithm requires an RSA key'
+expect_fail ec-ps384 'RSA JWS algorithm requires an RSA key'
+expect_fail ec-ps512 'RSA JWS algorithm requires an RSA key'
 expect_fail mldsa65 'requires an ML-DSA-65 key' --key "$OUT/ed.pub.pem"
 
 # AIC -03 defaults: unconstrained bearer needs explicit opt-in; RequirePQC
@@ -114,6 +119,13 @@ expect_ok   good --request-capability std/database-v1:documents:select:doc1 --pl
 expect_fail good 'step9: capability std/database-v1:documents:insert:doc1 not allowed by aic.capabilities' --request-capability std/database-v1:documents:insert:doc1 --plugin-allow
 expect_fail good 'step9: unknown capability scheme "std/database-v1" (fail-closed)' --request-capability std/database-v1:documents:select:doc1
 expect_fail good 'step9: scheme plugin denies std/database-v1:documents:select:doc1: denied by test plugin' --request-capability std/database-v1:documents:select:doc1 --plugin-deny
+
+# Persistent replay file: first use accepted, second use rejected.
+REPLAY=$(mktemp /tmp/openaic-replay.XXXXXX)
+rm -f "$REPLAY"
+expect_ok good --replay-file "$REPLAY"
+expect_fail good 'token replay detected' --replay-file "$REPLAY"
+rm -f "$REPLAY"
 
 echo "----"
 if [[ $fails -eq 0 ]]; then

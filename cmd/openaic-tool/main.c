@@ -416,6 +416,26 @@ static void print_aic_claims(cJSON *payload)
     }
 }
 
+static int replay_da_cb(const char *nonce, char *reason, size_t rn, void *ud) {
+    if (nonce == NULL || strlen(nonce) > 1000) {
+        if (reason && rn) snprintf(reason, rn, "nonce store: invalid argument");
+        return 1;
+    }
+    char key[1024];
+    snprintf(key, sizeof key, "da:%s", nonce);
+    return aick_nonce_file_check_add((const char *)ud, key, reason, rn);
+}
+
+static int replay_jti_cb(const char *jti, char *reason, size_t rn, void *ud) {
+    if (jti == NULL || strlen(jti) > 1000) {
+        if (reason && rn) snprintf(reason, rn, "nonce store: invalid argument");
+        return 1;
+    }
+    char key[1024];
+    snprintf(key, sizeof key, "jti:%s", jti);
+    return aick_nonce_file_check_add((const char *)ud, key, reason, rn);
+}
+
 static int cmd_verify_jwt(int argc, char **argv)
 {
     const char *token_path = NULL, *key_path = NULL, *cert_path = NULL;
@@ -641,7 +661,6 @@ static int cmd_verify_jwt(int argc, char **argv)
         if (!reg_ok) {
             fprintf(stderr, "error: plugin registry: %s\n",
                     perr[0] ? perr : "out of memory");
-            aick_jwt_plugin_registry_free(preg);
             cJSON_Delete(issuer_jwks_json);
             cJSON_Delete(principal_jwks_json);
             cJSON_Delete(req_params_json);
@@ -688,8 +707,10 @@ static int cmd_verify_jwt(int argc, char **argv)
         now = (int64_t)time(NULL);
     }
     if (replay_file != NULL) {
-        bopts.nonce_check = aick_nonce_file_cb;
+        bopts.nonce_check = replay_da_cb;
         bopts.nonce_ud = (void *)replay_file;
+        bopts.jti_check = replay_jti_cb;
+        bopts.jti_ud = (void *)replay_file;
         bopts.check_outer_jti = 1;
     }
 

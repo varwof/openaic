@@ -1157,14 +1157,13 @@ static int aic_keyhash_matches(const AIC_PRINCIPALUID *pu, X509 *userCert)
 int AIC_validate_spiffe_agent_id(const char *spiffe_id, const char *agent_id)
 {
     const char *host, *slash, *path, *last, *seg;
-    size_t plen;
+    size_t hlen, plen, i;
+    int has_dot = 0;
 
     if (spiffe_id == NULL || spiffe_id[0] == '\0')
         return 1;
     if (agent_id == NULL || agent_id[0] == '\0')
         return 0;
-    if (strcmp(agent_id, spiffe_id) == 0)
-        return 1;
     if (strncmp(spiffe_id, "spiffe://", 9) != 0)
         return 0;
     host = spiffe_id + 9;
@@ -1173,12 +1172,35 @@ int AIC_validate_spiffe_agent_id(const char *spiffe_id, const char *agent_id)
     slash = strchr(host, '/');
     if (slash == NULL)
         return 0;
+    hlen = (size_t)(slash - host);
+    if (hlen == 0 || hlen > 255)
+        return 0;
+    for (i = 0; i < hlen; i++) {
+        unsigned char c = (unsigned char)host[i];
+        char lc = (char)((c >= 'A' && c <= 'Z') ? c + ('a' - 'A') : c);
+        if (!((lc >= 'a' && lc <= 'z') || (lc >= '0' && lc <= '9') ||
+              lc == '-' || lc == '_' || lc == '.'))
+            return 0;
+        if (lc == '.')
+            has_dot = 1;
+    }
+    if (!has_dot || host[0] == '.' || host[hlen - 1] == '.')
+        return 0;
+    if (strstr(host, "..") != NULL)
+        return 0;
     path = slash + 1;
     plen = strlen(path);
-    if (path[0] == '\0' || plen == 0 || path[plen - 1] == '/')
+    if (plen == 0 || path[plen - 1] == '/')
         return 0;
     if (strchr(path, '?') != NULL || strchr(path, '#') != NULL)
         return 0;
+    for (i = 0; i < plen; i++) {
+        unsigned char c = (unsigned char)path[i];
+        if (c <= 0x20 || c == 0x7f || c == '\\')
+            return 0;
+    }
+    if (strcmp(agent_id, spiffe_id) == 0)
+        return 1;
     last = strrchr(path, '/');
     seg = last != NULL ? last + 1 : path;
     if (seg[0] == '\0')
@@ -1202,8 +1224,13 @@ static int aic_cert_spiffe_san(X509 *cert, char *out, size_t outcap)
             const ASN1_IA5STRING *uri = gn->d.uniformResourceIdentifier;
             int len = ASN1_STRING_length(uri);
             const unsigned char *data = ASN1_STRING_get0_data(uri);
-            if (len > 0 && data != NULL && (size_t)len < outcap
-                && len >= 9 && CRYPTO_memcmp(data, "spiffe://", 9) == 0) {
+            if (len > 0 && data != NULL && len >= 9 &&
+                CRYPTO_memcmp(data, "spiffe://", 9) == 0) {
+                if ((size_t)len >= outcap ||
+                    memchr(data, '\0', (size_t)len) != NULL) {
+                    found = -1;
+                    break;
+                }
                 memcpy(out, data, (size_t)len);
                 out[len] = '\0';
                 found = 1;
@@ -1259,6 +1286,8 @@ static X509 *aic_find_user_by_keyhash(const AIC_PRINCIPALUID *pu,
  * in docs/verify.md.
  */
 
+#define AIC_REPLAY_MAX_ENTRIES 65536
+
 struct aic_replay_ctx_st {
     unsigned char (*nonces)[32];
     size_t n, cap;
@@ -1284,6 +1313,8 @@ int AIC_replay_check(AIC_REPLAY_CTX *ctx, const unsigned char *nonce,
     unsigned char (*p)[32];
     if (ctx == NULL || nonce_len != 32)
         return 0;
+    if (ctx->n >= AIC_REPLAY_MAX_ENTRIES)
+        return 0; /* fail closed at the replay-cache bound */
     for (i = 0; i < ctx->n; i++) {
         if (CRYPTO_memcmp(ctx->nonces[i], nonce, 32) == 0)
             return 0;  /* replay */
@@ -1325,17 +1356,6 @@ int AIC_verify_cert(X509 *cert, STACK_OF(X509) *untrusted,
     if (!AIC_validate(aic, NULL))
         goto fail;
 
-    if (flags & AIC_VERIFY_REPLAY) {
-        da = AIC_get_delegationAuthorization(aic);
-        if (da != NULL && da->nonce != NULL) {
-            AIC_REPLAY_CTX *rcache = opts != NULL ? opts->replay : NULL;
-            if (rcache == NULL)
-                goto fail;
-            if (!AIC_replay_check(rcache, da->nonce->data, da->nonce->length))
-                goto fail;
-        }
-    }
-
     if (flags & AIC_VERIFY_CHECK_SPIFFE) {
         char spiffe_san[512];
         char agent_buf[257];
@@ -1344,8 +1364,9 @@ int AIC_verify_cert(X509 *cert, STACK_OF(X509) *untrusted,
             goto fail;
         memcpy(agent_buf, ASN1_STRING_get0_data(aic->agentId), (size_t)alen);
         agent_buf[alen] = '\0';
-        if (aic_cert_spiffe_san(cert, spiffe_san, sizeof spiffe_san)
-            && !AIC_validate_spiffe_agent_id(spiffe_san, agent_buf))
+        int san_rc = aic_cert_spiffe_san(cert, spiffe_san, sizeof spiffe_san);
+        if (san_rc < 0 ||
+            (san_rc > 0 && !AIC_validate_spiffe_agent_id(spiffe_san, agent_buf)))
             goto fail;
     }
 
@@ -1398,6 +1419,19 @@ int AIC_verify_cert(X509 *cert, STACK_OF(X509) *untrusted,
             OPENSSL_free(uspki);
             OPENSSL_free(aspki);
             if (!ok)
+                goto fail;
+        }
+    }
+
+    /* Replay state is updated only after all AIC/DA/SPKI checks pass, so a
+     * forged or invalid certificate cannot pre-burn a legitimate nonce. */
+    if (flags & AIC_VERIFY_REPLAY) {
+        da = AIC_get_delegationAuthorization(aic);
+        if (da != NULL && da->nonce != NULL) {
+            AIC_REPLAY_CTX *rcache = opts != NULL ? opts->replay : NULL;
+            if (rcache == NULL)
+                goto fail;
+            if (!AIC_replay_check(rcache, da->nonce->data, da->nonce->length))
                 goto fail;
         }
     }

@@ -215,10 +215,15 @@ static int jwk_b64u(const unsigned char *p, size_t n, char *out, size_t cap) {
 }
 
 static int jwk_b64u_bn(const BIGNUM *bn, int fixed, char *out, size_t cap) {
-    unsigned char buf[1024];
-    int n = fixed > 0 ? BN_bn2binpad(bn, buf, fixed) : BN_bn2bin(bn, buf);
-    if (n <= 0 || (size_t)n > sizeof buf) return -1;
-    return jwk_b64u(buf, (size_t)n, out, cap);
+    int n = fixed > 0 ? fixed : BN_num_bytes(bn);
+    if (bn == NULL || n <= 0) return -1;
+    unsigned char *buf = malloc((size_t)n);
+    if (buf == NULL) return -1;
+    int got = fixed > 0 ? BN_bn2binpad(bn, buf, fixed)
+                        : BN_bn2bin(bn, buf);
+    int rc = got > 0 ? jwk_b64u(buf, (size_t)got, out, cap) : -1;
+    free(buf);
+    return rc;
 }
 
 static const EVP_MD *jwk_md(const char *hash_alg) {

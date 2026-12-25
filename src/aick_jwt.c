@@ -82,6 +82,9 @@ int aick_b64u_decode(const char *s, size_t n, unsigned char **out,
                      size_t *olen) {
     *out = NULL;
     *olen = 0;
+    /* Unpadded base64url length mod 4 == 1 is not a valid encoding. */
+    if (s == NULL || n % 4 == 1)
+        return -1;
     unsigned char *buf = malloc((n / 4 + 1) * 3 + 2);
     if (buf == NULL) {
         return -1;
@@ -101,6 +104,11 @@ int aick_b64u_decode(const char *s, size_t n, unsigned char **out,
             bits -= 8;
             buf[w++] = (unsigned char)((acc >> bits) & 0xff);
         }
+    }
+    /* Reject non-zero trailing padding bits (non-canonical base64url). */
+    if (bits > 0 && (acc & ((1ULL << bits) - 1)) != 0) {
+        free(buf);
+        return -1;
     }
     buf[w] = '\0';
     *out = buf;
@@ -254,6 +262,11 @@ int aick_jws_verify(const aick_jws_t *j, const char *alg, EVP_PKEY *pubkey,
     memcpy(input + hl + 1, j->pay_b64, pl);
     input[hl + 1 + pl] = '\0';
 
+    if (pubkey == NULL) {
+        set_reason(reason, rn, "missing verification key");
+        free(input);
+        return 0;
+    }
     const EVP_MD *md = NULL;
     int type = EVP_PKEY_get_base_id(pubkey);
     const unsigned char *tosig = j->sig;
@@ -265,6 +278,20 @@ int aick_jws_verify(const aick_jws_t *j, const char *alg, EVP_PKEY *pubkey,
             set_reason(reason, rn, "ES256 requires an EC key");
             free(input);
             return 0;
+        }
+        {
+            char gname[64] = {0};
+            size_t glen = 0;
+            if (EVP_PKEY_get_utf8_string_param(pubkey,
+                    OSSL_PKEY_PARAM_GROUP_NAME, gname, sizeof gname,
+                    &glen) != 1 ||
+                (strcmp(gname, "prime256v1") != 0 &&
+                 strcmp(gname, "P-256") != 0 &&
+                 strcmp(gname, "secp256r1") != 0)) {
+                set_reason(reason, rn, "ES256 requires a P-256 key");
+                free(input);
+                return 0;
+            }
         }
         if (j->siglen != 64) {
             set_reason(reason, rn, "ES256 signature length mismatch");
@@ -281,14 +308,22 @@ int aick_jws_verify(const aick_jws_t *j, const char *alg, EVP_PKEY *pubkey,
         tosig = der;
         tosiglen = derlen;
         md = EVP_sha256();
-    } else if (strcmp(alg, "RS256") == 0) {
-        md = EVP_sha256();
-    } else if (strcmp(alg, "PS256") == 0) {
-        md = EVP_sha256();
-    } else if (strcmp(alg, "PS384") == 0) {
-        md = EVP_sha384();
-    } else if (strcmp(alg, "PS512") == 0) {
-        md = EVP_sha512();
+    } else if (strcmp(alg, "RS256") == 0 ||
+               strcmp(alg, "PS256") == 0 ||
+               strcmp(alg, "PS384") == 0 ||
+               strcmp(alg, "PS512") == 0) {
+        if (!EVP_PKEY_is_a(pubkey, "RSA") &&
+            !EVP_PKEY_is_a(pubkey, "RSA-PSS")) {
+            set_reason(reason, rn, "RSA JWS algorithm requires an RSA key");
+            free(input);
+            return 0;
+        }
+        if (strcmp(alg, "RS256") == 0 || strcmp(alg, "PS256") == 0)
+            md = EVP_sha256();
+        else if (strcmp(alg, "PS384") == 0)
+            md = EVP_sha384();
+        else
+            md = EVP_sha512();
     } else if (strcmp(alg, "EdDSA") == 0 || strcmp(alg, "Ed25519") == 0) {
         if (type != EVP_PKEY_ED25519) {
             set_reason(reason, rn, "Ed25519 requires an Ed25519 key");
@@ -329,12 +364,19 @@ int aick_jws_verify(const aick_jws_t *j, const char *alg, EVP_PKEY *pubkey,
     if (rinit == 1) {
         if (strncmp(alg, "PS", 2) == 0) {
             /* EVP_DigestVerify defaults to PKCS#1 v1.5 padding; RSA-PSS
-             * signatures need the padding mode and auto salt detection
-             * (Go signs with saltlen == hash len). */
+             * signatures need PSS padding with salt length == digest length
+             * (matching Go's verifier). */
             EVP_PKEY_CTX *pctx = EVP_MD_CTX_get_pkey_ctx(mctx);
-            if (pctx != NULL) {
-                EVP_PKEY_CTX_set_rsa_padding(pctx, RSA_PKCS1_PSS_PADDING);
-                EVP_PKEY_CTX_set_rsa_pss_saltlen(pctx, RSA_PSS_SALTLEN_AUTO);
+            if (pctx == NULL ||
+                EVP_PKEY_CTX_set_rsa_padding(pctx,
+                        RSA_PKCS1_PSS_PADDING) != 1 ||
+                EVP_PKEY_CTX_set_rsa_pss_saltlen(pctx,
+                        RSA_PSS_SALTLEN_DIGEST) != 1) {
+                set_reason(reason, rn, "RSA-PSS verification setup failed");
+                EVP_MD_CTX_free(mctx);
+                free(der);
+                free(input);
+                return 0;
             }
         }
         if (strcmp(alg, "EdDSA") == 0 || strcmp(alg, "Ed25519") == 0
@@ -449,6 +491,17 @@ static int jwt_cap_params_too_large(const cJSON *cap) {
     return n > 512;
 }
 
+static int jwt_cap_fields_ok(const cJSON *cap) {
+    if (cap == NULL || !cJSON_IsObject(cap))
+        return 0;
+    const char *scheme = json_str(cap, "scheme");
+    const char *id = json_str(cap, "id");
+    if (scheme == NULL || id == NULL)
+        return 0;
+    size_t sl = strlen(scheme), il = strlen(id);
+    return sl >= 1 && sl <= 128 && il >= 1 && il <= 256;
+}
+
 static int jwt_b64u_encode(const unsigned char *in, size_t n,
                            char *out, size_t cap) {
     static const char tbl[] =
@@ -482,15 +535,26 @@ static const EVP_MD *jwt_md_for_alg(const char *alg) {
     return NULL;
 }
 
-/* Compute base64url(hash_alg(SPKI DER)) for an EVP_PKEY. */
+/* Compute base64url(hash_alg(SPKI DER)) for an EVP_PKEY; "jkt" uses the
+ * RFC 7638 JWK thumbprint instead of a SPKI digest. */
 static int jwt_key_binding(EVP_PKEY *key, const char *hash_alg,
                            char *out, size_t cap) {
+    if (key == NULL || hash_alg == NULL)
+        return 0;
+    if (strcmp(hash_alg, "jkt") == 0) {
+        cJSON *j = aick_pkey_to_jwk(key, NULL, 0);
+        if (j == NULL)
+            return 0;
+        int ok = aick_jwk_thumbprint(j, out, cap) == 0;
+        cJSON_Delete(j);
+        return ok;
+    }
     const EVP_MD *md = jwt_md_for_alg(hash_alg);
     unsigned char *der = NULL;
     unsigned char digest[EVP_MAX_MD_SIZE];
     unsigned int dlen = 0;
     int len, ok;
-    if (key == NULL || md == NULL)
+    if (md == NULL)
         return 0;
     len = i2d_PUBKEY(key, &der);
     if (len <= 0) {
@@ -848,6 +912,9 @@ static int jwt_check_pa(const cJSON *outer, const cJSON *pa, int64_t now,
     const cJSON *grants = cJSON_GetObjectItem(pa, "grants");
     if (cJSON_IsArray(caps)) {
         for (const cJSON *c = caps->child; c != NULL; c = c->next) {
+            if (!jwt_cap_fields_ok(c))
+                return snprintf(reason, rn,
+                                "PA capability scheme/id missing or out of range"), 0;
             if (!jwt_capability_subset(c, grants)) {
                 const char *s = json_str(c, "scheme");
                 const char *id = json_str(c, "id");
@@ -859,6 +926,9 @@ static int jwt_check_pa(const cJSON *outer, const cJSON *pa, int64_t now,
     }
     if (cJSON_IsArray(grants)) {
         for (const cJSON *g = grants->child; g != NULL; g = g->next) {
+            if (!jwt_cap_fields_ok(g))
+                return snprintf(reason, rn,
+                                "PA grant scheme/id missing or out of range"), 0;
             const cJSON *p = cJSON_GetObjectItem(g, "params");
             if (p != NULL && !cJSON_IsNull(p) && jwt_cap_params_too_large(g))
                 return snprintf(reason, rn, "PA grants params exceed 512 bytes"), 0;
@@ -867,6 +937,9 @@ static int jwt_check_pa(const cJSON *outer, const cJSON *pa, int64_t now,
     const cJSON *pcons = cJSON_GetObjectItem(pa, "constraints");
     if (cJSON_IsArray(pcons)) {
         for (const cJSON *c = pcons->child; c != NULL; c = c->next) {
+            if (!jwt_cap_fields_ok(c))
+                return snprintf(reason, rn,
+                                "PA constraint scheme/id missing or out of range"), 0;
             if (jwt_cap_params_too_large(c))
                 return snprintf(reason, rn, "PA constraints params exceed 512 bytes"), 0;
         }
@@ -954,6 +1027,10 @@ int aick_jwt_plugin_register(aick_jwt_plugin_registry_t *r, const char *scheme,
     }
     if (scheme == NULL || scheme[0] == '\0') {
         if (err && ern) snprintf(err, ern, "plugin: empty scheme");
+        return -1;
+    }
+    if (strlen(scheme) >= sizeof r->slots[0].scheme) {
+        if (err && ern) snprintf(err, ern, "plugin: scheme too long");
         return -1;
     }
     if (jwt_plugin_slot(r, scheme) != NULL) {
@@ -1053,7 +1130,8 @@ static int jwt_eval_constraint_one(const cJSON *c, int strict, int64_t now,
         }
         const cJSON *m = cJSON_GetObjectItem(params, "max");
         if (m == NULL || !cJSON_IsNumber(m) ||
-            m->valuedouble != (double)(long long)m->valuedouble) {
+            !(m->valuedouble >= 1 && m->valuedouble <= 1024) ||
+            m->valuedouble != (double)(int)m->valuedouble) {
             snprintf(reason, rn, "max-concurrent: params must be {\"max\": N}");
             return 0;
         }
@@ -1085,14 +1163,30 @@ static int jwt_eval_constraint_one(const cJSON *c, int strict, int64_t now,
         }
         int sh, sm, eh, em;
         if (strlen(start) != 5 || start[2] != ':' ||
-            sscanf(start, "%2d:%2d", &sh, &sm) != 2 || sh < 0 || sh > 23 ||
-            sm < 0 || sm > 59) {
+            start[0] < '0' || start[0] > '9' ||
+            start[1] < '0' || start[1] > '9' ||
+            start[3] < '0' || start[3] > '9' ||
+            start[4] < '0' || start[4] > '9') {
+            snprintf(reason, rn, "time-window: invalid HH:MM \"%s\"", start);
+            return 0;
+        }
+        sh = (start[0] - '0') * 10 + (start[1] - '0');
+        sm = (start[3] - '0') * 10 + (start[4] - '0');
+        if (sh > 23 || sm > 59) {
             snprintf(reason, rn, "time-window: invalid HH:MM \"%s\"", start);
             return 0;
         }
         if (strlen(end) != 5 || end[2] != ':' ||
-            sscanf(end, "%2d:%2d", &eh, &em) != 2 || eh < 0 || eh > 23 ||
-            em < 0 || em > 59) {
+            end[0] < '0' || end[0] > '9' ||
+            end[1] < '0' || end[1] > '9' ||
+            end[3] < '0' || end[3] > '9' ||
+            end[4] < '0' || end[4] > '9') {
+            snprintf(reason, rn, "time-window: invalid HH:MM \"%s\"", end);
+            return 0;
+        }
+        eh = (end[0] - '0') * 10 + (end[1] - '0');
+        em = (end[3] - '0') * 10 + (end[4] - '0');
+        if (eh > 23 || em > 59) {
             snprintf(reason, rn, "time-window: invalid HH:MM \"%s\"", end);
             return 0;
         }
@@ -1146,12 +1240,17 @@ static int jwt_eval_constraints(const cJSON *cons, int strict, int64_t now,
 
 static int jwt_b64u_bn(const BIGNUM *bn, int fixed_bytes,
                        char *out, size_t cap) {
-    unsigned char buf[1024];
-    int n = fixed_bytes > 0 ? BN_bn2binpad(bn, buf, fixed_bytes)
-                            : BN_bn2bin(bn, buf);
-    if (n <= 0 || (size_t)n > sizeof buf)
+    int n = fixed_bytes > 0 ? fixed_bytes : BN_num_bytes(bn);
+    if (bn == NULL || n <= 0)
         return 0;
-    return jwt_b64u_encode(buf, (size_t)n, out, cap);
+    unsigned char *buf = malloc((size_t)n);
+    if (buf == NULL)
+        return 0;
+    int got = fixed_bytes > 0 ? BN_bn2binpad(bn, buf, fixed_bytes)
+                              : BN_bn2bin(bn, buf);
+    int ok = got > 0 && jwt_b64u_encode(buf, (size_t)got, out, cap);
+    free(buf);
+    return ok;
 }
 
 /* RFC 7638 JWK thumbprint for EC / RSA / Ed25519 / ML-DSA presenter keys. */
@@ -1287,8 +1386,12 @@ static int aick_validate_da(const cJSON *outer, const aick_bearer_opts_t *opts,
         set_reason(reason, rn, msg);
         goto out;
     }
-    h = cJSON_ParseWithOpts((const char *)hb, NULL, 0);
-    p = cJSON_ParseWithOpts((const char *)pb, NULL, 0);
+    if (memchr(hb, '\0', hbl) != NULL || memchr(pb, '\0', pbl) != NULL) {
+        set_reason(reason, rn, "step4: DA header or payload contains NUL");
+        goto out;
+    }
+    h = cJSON_ParseWithOpts((const char *)hb, NULL, 1);
+    p = cJSON_ParseWithOpts((const char *)pb, NULL, 1);
     if (h == NULL || p == NULL || !cJSON_IsObject(h) || !cJSON_IsObject(p) ||
         cJSON_has_duplicate_keys(h) || cJSON_has_duplicate_keys(p)) {
         set_reason(reason, rn, "step4: DA header or payload malformed");
@@ -1511,6 +1614,10 @@ static int aick_validate_da(const cJSON *outer, const aick_bearer_opts_t *opts,
             goto out;
         }
         for (const cJSON *it = caps->child; it != NULL; it = it->next) {
+            if (!jwt_cap_fields_ok(it)) {
+                set_reason(reason, rn, "step4: DA capability scheme/id missing or out of range");
+                goto out;
+            }
             if (jwt_cap_params_too_large(it)) {
                 set_reason(reason, rn, "step4: DA capabilities params exceed 512 bytes");
                 goto out;
@@ -1518,6 +1625,10 @@ static int aick_validate_da(const cJSON *outer, const aick_bearer_opts_t *opts,
         }
         if (cJSON_IsArray(cons)) {
             for (const cJSON *it = cons->child; it != NULL; it = it->next) {
+                if (!jwt_cap_fields_ok(it)) {
+                    set_reason(reason, rn, "step4: DA constraint scheme/id missing or out of range");
+                    goto out;
+                }
                 if (jwt_cap_params_too_large(it)) {
                     set_reason(reason, rn, "step4: DA constraints params exceed 512 bytes");
                     goto out;
@@ -1750,8 +1861,12 @@ int aick_bearer_verify_ex(const char *token, EVP_PKEY *pubkey,
         set_reason(reason, rn, "step1: outer token contains invalid base64url");
         goto out;
     }
-    h = cJSON_ParseWithOpts((const char *)hb, NULL, 0);
-    p = cJSON_ParseWithOpts((const char *)pb, NULL, 0);
+    if (memchr(hb, '\0', hbl) != NULL || memchr(pb, '\0', pbl) != NULL) {
+        set_reason(reason, rn, "step1: outer header or payload contains NUL");
+        goto out;
+    }
+    h = cJSON_ParseWithOpts((const char *)hb, NULL, 1);
+    p = cJSON_ParseWithOpts((const char *)pb, NULL, 1);
     if (h == NULL || p == NULL || !cJSON_IsObject(h) || !cJSON_IsObject(p)) {
         set_reason(reason, rn, "step1: outer header or payload malformed");
         goto out;
@@ -1941,7 +2056,12 @@ int aick_bearer_verify_ex(const char *token, EVP_PKEY *pubkey,
     size_t ncaps = 0;
     if (caps != NULL && cJSON_IsArray(caps)) {
         for (const cJSON *it = caps->child; it != NULL; it = it->next) {
-            if (!cJSON_IsObject(it) || jwt_cap_params_too_large(it)) {
+            if (!jwt_cap_fields_ok(it)) {
+                set_reason(reason, rn,
+                           "step1: aic.capabilities scheme/id missing or out of range");
+                goto out;
+            }
+            if (jwt_cap_params_too_large(it)) {
                 set_reason(reason, rn,
                            "step1: aic.capabilities params exceed 512 bytes");
                 goto out;
@@ -1958,7 +2078,12 @@ int aick_bearer_verify_ex(const char *token, EVP_PKEY *pubkey,
     size_t ncons = 0;
     if (cons != NULL && cJSON_IsArray(cons)) {
         for (const cJSON *it = cons->child; it != NULL; it = it->next) {
-            if (!cJSON_IsObject(it) || jwt_cap_params_too_large(it)) {
+            if (!jwt_cap_fields_ok(it)) {
+                set_reason(reason, rn,
+                           "step1: aic.constraints scheme/id missing or out of range");
+                goto out;
+            }
+            if (jwt_cap_params_too_large(it)) {
                 set_reason(reason, rn,
                            "step1: aic.constraints params exceed 512 bytes");
                 goto out;
@@ -2205,15 +2330,18 @@ int aick_bearer_verify_ex(const char *token, EVP_PKEY *pubkey,
         goto out;
     }
 
-    if (opts != NULL && opts->check_outer_jti && opts->nonce_check != NULL) {
+    if (opts != NULL && opts->check_outer_jti &&
+        (opts->jti_check != NULL || opts->nonce_check != NULL)) {
         if (jti == NULL || jti[0] == '\0') {
             set_reason(reason, rn,
                        "jwt: jti required for replay protection");
             goto out;
         }
+        aick_jwt_nonce_check_fn jcb = opts->jti_check != NULL
+                                          ? opts->jti_check : opts->nonce_check;
+        void *jud = opts->jti_check != NULL ? opts->jti_ud : opts->nonce_ud;
         char nreason[256] = "";
-        if (opts->nonce_check(jti, nreason, sizeof nreason,
-                              opts->nonce_ud) != 0) {
+        if (jcb(jti, nreason, sizeof nreason, jud) != 0) {
             char msg[512];
             if (nreason[0] != '\0')
                 snprintf(msg, sizeof msg, "jwt: token replay detected: %s",

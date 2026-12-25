@@ -57,6 +57,12 @@ int aick_spiffe_parse(const char *id, char **trust_domain, char **path,
         return -1;
     }
     int has_dot = 0;
+    size_t seglen = 0;
+    if (hlen > 255) {
+        free(td);
+        if (reason && rn) snprintf(reason, rn, "trust domain too long");
+        return -1;
+    }
     for (size_t i = 0; i < hlen; i++) {
         unsigned char c = (unsigned char)rest[i];
         if (c == ':') { free(td); if (reason && rn) snprintf(reason, rn, "not a SPIFFE ID"); return -1; }
@@ -67,16 +73,45 @@ int aick_spiffe_parse(const char *id, char **trust_domain, char **path,
             if (reason && rn) snprintf(reason, rn, "trust domain contains invalid characters");
             return -1;
         }
-        if (lc == '.') has_dot = 1;
+        if (lc == '.') {
+            if (seglen == 0 || seglen > 63) {
+                free(td);
+                if (reason && rn) snprintf(reason, rn, "trust domain contains an invalid label");
+                return -1;
+            }
+            seglen = 0;
+            has_dot = 1;
+        } else {
+            seglen++;
+            if (seglen > 63) {
+                free(td);
+                if (reason && rn) snprintf(reason, rn, "trust domain contains an invalid label");
+                return -1;
+            }
+        }
         td[i] = lc;
     }
     td[hlen] = '\0';
-    if (!has_dot) {
+    if (!has_dot || seglen == 0) {
         free(td);
         if (reason && rn) snprintf(reason, rn, "trust domain must contain at least one dot");
         return -1;
     }
     const char *p = slash ? slash : "/";
+    size_t plen = strlen(p);
+    if (plen > 2048) {
+        free(td);
+        if (reason && rn) snprintf(reason, rn, "path too long");
+        return -1;
+    }
+    for (size_t i = 0; i < plen; i++) {
+        unsigned char c = (unsigned char)p[i];
+        if (c <= 0x20 || c == 0x7f || c == '\\' || c == '?' || c == '#') {
+            free(td);
+            if (reason && rn) snprintf(reason, rn, "path contains invalid characters");
+            return -1;
+        }
+    }
     char *pc = xstrdup(p);
     if (pc == NULL) { free(td); if (reason && rn) snprintf(reason, rn, "out of memory"); return -1; }
     if (trust_domain) *trust_domain = td; else free(td);
@@ -107,6 +142,8 @@ int aick_spiffe_extract_cert(X509 *cert, char **out) {
             const unsigned char *data = ASN1_STRING_get0_data(uri);
             if (len > 0 && data != NULL && len >= 9 &&
                 memcmp(data, "spiffe://", 9) == 0) {
+                if (memchr(data, '\0', (size_t)len) != NULL)
+                    break;
                 char *s = malloc((size_t)len + 1);
                 if (s != NULL) {
                     memcpy(s, data, (size_t)len);
@@ -124,11 +161,17 @@ int aick_spiffe_extract_cert(X509 *cert, char **out) {
 
 int aick_spiffe_verify_san(X509 *cert, const char *expected) {
     char *got = NULL;
+    char *td = NULL, *path = NULL, *etd = NULL, *epath = NULL;
     if (aick_spiffe_extract_cert(cert, &got) != 0 || expected == NULL)
         return 0;
-    char *cg = aick_spiffe_canonical(got);
-    char *ce = aick_spiffe_canonical(expected);
-    int ok = cg != NULL && ce != NULL && strcmp(cg, ce) == 0;
-    free(got); free(cg); free(ce);
+    int ok = aick_spiffe_parse(got, &td, &path, NULL, 0) == 0 &&
+             aick_spiffe_parse(expected, &etd, &epath, NULL, 0) == 0;
+    if (ok) {
+        char *cg = aick_spiffe_canonical(got);
+        char *ce = aick_spiffe_canonical(expected);
+        ok = cg != NULL && ce != NULL && strcmp(cg, ce) == 0;
+        free(cg); free(ce);
+    }
+    free(got); free(td); free(path); free(etd); free(epath);
     return ok;
 }

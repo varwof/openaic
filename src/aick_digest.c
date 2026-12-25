@@ -145,26 +145,38 @@ int aick_b64std_decode(const char *s, size_t n, unsigned char **out,
                        size_t *olen) {
     *out = NULL;
     *olen = 0;
-    unsigned char *buf = malloc((n / 4 + 1) * 3 + 1);
+    if (s == NULL)
+        return -1;
+    if (n > (SIZE_MAX - 3) / 3 * 4)
+        return -1; /* overflow in allocation below */
+    unsigned char *buf = malloc(((n + 3) / 4) * 3 + 1);
     if (buf == NULL) {
         return -1;
     }
-    size_t w = 0;
+    size_t w = 0, data_chars = 0, pad = 0;
+    int seen_pad = 0;
     uint32_t acc = 0;
     size_t bits = 0;
     for (size_t i = 0; i < n; i++) {
         unsigned char ch = (unsigned char)s[i];
-        if (ch == '=') {
-            break;
-        }
         if (ch == '\n' || ch == '\r') {
             continue;
+        }
+        if (ch == '=') {
+            seen_pad = 1;
+            pad++;
+            continue;
+        }
+        if (seen_pad) {
+            free(buf);
+            return -1; /* data after padding */
         }
         int v = b64std_lut(ch);
         if (v < 0) {
             free(buf);
             return -1;
         }
+        data_chars++;
         acc = (acc << 6) | (uint32_t)v;
         bits += 6;
         if (bits >= 8) {
@@ -172,6 +184,15 @@ int aick_b64std_decode(const char *s, size_t n, unsigned char **out,
             buf[w++] = (unsigned char)((acc >> bits) & 0xff);
         }
     }
+    if (pad > 2 || (data_chars + pad) % 4 != 0 ||
+        (pad == 0 && data_chars % 4 == 1) ||
+        (pad == 1 && data_chars % 4 != 3) ||
+        (pad == 2 && data_chars % 4 != 2) ||
+        (bits > 0 && (acc & ((1u << bits) - 1)) != 0)) {
+        free(buf);
+        return -1;
+    }
+    buf[w] = '\0';
     *out = buf;
     *olen = w;
     return 0;
