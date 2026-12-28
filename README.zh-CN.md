@@ -25,7 +25,9 @@ AIC 把一张普通的终端实体证书变成**机器可读的授权委托**：
    Composite ML-DSA），交叉校验 `principalUid.keyHash` 是否等于用户证书的
    `SHA-256(SPKI)`，并可选拒绝重放 nonce。证书链签名验证也通过
    `AIC_verify_x509_cert_signature()` 支持 Composite ML-DSA CA 证书。
-   **默认关闭**，除新增 Composite ML-DSA 签名支持外不改变 OpenSSL 原厂验证行为。
+   AIC 验证已接入 `X509_verify_cert()` / TLS 证书链验证：critical AIC
+   扩展自动强制验证；non-critical AIC 在配置 AIC flags 时验证；不含 AIC 的
+   证书除非设置 `AIC_VERIFY_REQUIRE` 否则保持原有行为。
 3. **辅助层 `libopenaic`**（补丁外，vendored
    [cJSON](https://github.com/DaveGamble/cJSON)，MIT）：`parameters` 的 JSON
    解析/校验（如 `max-concurrent` 约束 `{"max":N}`）、人类可读 pretty-print、
