@@ -8,8 +8,6 @@
 #include <openssl/err.h>
 #include <openssl/pem.h>
 #include <openssl/x509.h>
-#include <openssl/rsa.h>
-#include <openssl/evp.h>
 
 #include "aic_verify.h"
 
@@ -37,8 +35,10 @@ end:
     EVP_PKEY_CTX_free(kctx); EVP_PKEY_free(pk); X509_free(x); return ok;
 }
 
-static int do_handshake(SSL_CTX *sctx, SSL_CTX *cctx){
+static int do_handshake_ex(SSL_CTX *sctx, SSL_CTX *cctx, long *c_verify, long *s_verify){
     SSL *ss=SSL_new(sctx), *cs=SSL_new(cctx); BIO *sio=NULL,*cio=NULL; int rc=0;
+    if(c_verify) *c_verify = -1;
+    if(s_verify) *s_verify = -1;
     BIO_new_bio_pair(&sio,0,&cio,0); SSL_set_bio(ss,sio,sio); SSL_set_bio(cs,cio,cio);
     SSL_set_connect_state(cs); SSL_set_accept_state(ss);
     for(int i=0;i<30;i++){
@@ -47,11 +47,14 @@ static int do_handshake(SSL_CTX *sctx, SSL_CTX *cctx){
         if(r1<0){ int e=SSL_get_error(cs,r1); if(e!=SSL_ERROR_WANT_READ && e!=SSL_ERROR_WANT_WRITE) break; }
         if(r2<0){ int e=SSL_get_error(ss,r2); if(e!=SSL_ERROR_WANT_READ && e!=SSL_ERROR_WANT_WRITE) break; }
     }
+    if(c_verify) *c_verify = SSL_get_verify_result(cs);
+    if(s_verify) *s_verify = SSL_get_verify_result(ss);
     SSL_free(ss); SSL_free(cs); return rc;
 }
 
 int main(void){
     X509 *cert=NULL; EVP_PKEY *key=NULL;
+    long cvr=-1, svr=-1;
     CHECK(make_cert(&cert,&key)==1, "make self-signed cert");
 
     SSL_CTX *sctx = SSL_CTX_new(TLS_server_method());
@@ -64,13 +67,18 @@ int main(void){
     X509_STORE_add_cert(store, cert);
     SSL_CTX_set_verify(cctx, SSL_VERIFY_PEER, NULL);
 
-    CHECK(do_handshake(sctx,cctx)==1, "baseline TLS handshake succeeds");
+    CHECK(do_handshake_ex(sctx,cctx,&cvr,&svr)==1, "baseline TLS handshake succeeds");
+    CHECK(cvr == X509_V_OK, "baseline verify result ok");
 
-    /* AIC required but cert has no AIC */
     SSL_CTX_set_aic_verify(cctx, AIC_VERIFY_REQUIRE | AIC_VERIFY_DEFAULT);
-    CHECK(do_handshake(sctx,cctx)==0, "handshake fails when AIC required but missing");
+    CHECK(do_handshake_ex(sctx,cctx,&cvr,&svr)==0, "handshake fails when AIC required but missing");
+    CHECK(cvr == X509_V_ERR_AIC_MISSING, "verify result is AIC_MISSING");
 
+    /* clear non-critical opt-in and handshake succeeds again */
+    SSL_CTX_set_aic_verify(cctx, 0);
+    CHECK(do_handshake_ex(sctx,cctx,&cvr,&svr)==1, "handshake succeeds after clearing AIC flags");
     SSL_CTX_free(sctx); SSL_CTX_free(cctx);
+
     X509_free(cert); EVP_PKEY_free(key);
     printf("%s: %d failure(s)\n", failures==0?"PASS":"FAIL", failures);
     return failures==0?0:1;
