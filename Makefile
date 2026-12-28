@@ -176,6 +176,60 @@ clean:
 distclean: clean
 	@rm -rf $(OPENSSL_SRC) $(OPENSSL_TARBALL) $(OPENSSL_TARBALL).sha256
 
+OPENAIC_LIBSUBDIR ?= lib64
+OPENAIC_SDK_LIBDIR := $(DESTDIR)$(INSTALL_PREFIX)/$(OPENAIC_LIBSUBDIR)
+OPENAIC_SDK_INCDIR := $(DESTDIR)$(INSTALL_PREFIX)/include
+OPENAIC_SDK_BINDIR := $(DESTDIR)$(INSTALL_PREFIX)/bin
+OPENAIC_SDK_PCDIR  := $(OPENAIC_SDK_LIBDIR)/pkgconfig
+OPENAIC_CFLAGS := -fPIC -Wall -Wextra -O2 -Ilib -Ilib/cjson -Isrc -Iclc -I$(PATCH_DIR)/include -DAICK_HAVE_OPENSSL
+OPENAIC_LDFLAGS := -L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR))
+
+.PHONY: sdk-libs
+sdk-libs: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
+	@mkdir -p build/sdk
+	@$(CC) $(OPENAIC_CFLAGS) -c lib/cjson/cJSON.c -o build/sdk/cJSON.o
+	@$(AR) rcs build/sdk/libopenaic-cjson.a build/sdk/cJSON.o
+	@$(CC) -shared -fPIC -o build/sdk/libopenaic-cjson.so.0 $(OPENAIC_CFLAGS) lib/cjson/cJSON.c -Wl,-soname,libopenaic-cjson.so.0
+	@ln -sf libopenaic-cjson.so.0 build/sdk/libopenaic-cjson.so
+	@$(CC) $(OPENAIC_CFLAGS) -c lib/openaic.c -o build/sdk/openaic.o
+	@$(CC) $(OPENAIC_CFLAGS) -c src/aick_jwt.c -o build/sdk/aick_jwt.o
+	@$(CC) $(OPENAIC_CFLAGS) -c src/aick_jwk.c -o build/sdk/aick_jwk.o
+	@$(CC) $(OPENAIC_CFLAGS) -c src/aick_spiffe.c -o build/sdk/aick_spiffe.o
+	@$(CC) $(OPENAIC_CFLAGS) -c src/aick_plugin.c -o build/sdk/aick_plugin.o
+	@$(CC) $(OPENAIC_CFLAGS) -c src/aick_jwt_bridge.c -o build/sdk/aick_jwt_bridge.o
+	@$(CC) $(OPENAIC_CFLAGS) -c src/aick_nonce_file.c -o build/sdk/aick_nonce_file.o
+	@$(CC) $(OPENAIC_CFLAGS) -c src/aick_digest.c -o build/sdk/aick_digest.o
+	@$(AR) rcs build/sdk/libopenaic.a build/sdk/openaic.o build/sdk/aick_jwt.o build/sdk/aick_jwk.o build/sdk/aick_spiffe.o build/sdk/aick_plugin.o build/sdk/aick_jwt_bridge.o build/sdk/aick_nonce_file.o build/sdk/aick_digest.o
+	@$(CC) -shared -fPIC -o build/sdk/libopenaic.so.0 build/sdk/openaic.o build/sdk/aick_jwt.o build/sdk/aick_jwk.o build/sdk/aick_spiffe.o build/sdk/aick_plugin.o build/sdk/aick_jwt_bridge.o build/sdk/aick_nonce_file.o build/sdk/aick_digest.o -Lbuild/sdk -lopenaic-cjson $(OPENAIC_LDFLAGS) -lcrypto -lssl -lm -Wl,-soname,libopenaic.so.0
+	@ln -sf libopenaic.so.0 build/sdk/libopenaic.so
+	@$(CC) $(OPENAIC_CFLAGS) -c clc/clc.c -o build/sdk/clc.o
+	@$(CC) $(OPENAIC_CFLAGS) -c clc/jcs.c -o build/sdk/jcs.o
+	@$(CC) $(OPENAIC_CFLAGS) -c clc/clc_profile_util.c -o build/sdk/clc_profile_util.o
+	@$(CC) $(OPENAIC_CFLAGS) -c clc/clc_digest.c -o build/sdk/clc_digest.o
+	@$(CC) $(OPENAIC_CFLAGS) -c clc/clc_time.c -o build/sdk/clc_time.o
+	@$(CC) $(OPENAIC_CFLAGS) -c clc/clc_action.c -o build/sdk/clc_action.o
+	@$(AR) rcs build/sdk/libopenaic-clc.a build/sdk/clc.o build/sdk/jcs.o build/sdk/clc_profile_util.o build/sdk/clc_digest.o build/sdk/clc_time.o build/sdk/clc_action.o
+	@$(CC) -shared -fPIC -o build/sdk/libopenaic-clc.so.0 build/sdk/clc.o build/sdk/jcs.o build/sdk/clc_profile_util.o build/sdk/clc_digest.o build/sdk/clc_time.o build/sdk/clc_action.o -Lbuild/sdk -lopenaic-cjson -lm -Wl,-soname,libopenaic-clc.so.0
+	@ln -sf libopenaic-clc.so.0 build/sdk/libopenaic-clc.so
+	@$(CC) -o build/openaic-tool cmd/openaic-tool/main.c build/sdk/libopenaic.a build/sdk/libopenaic-clc.a build/sdk/libopenaic-cjson.a \
+		$(OPENAIC_CFLAGS) $(OPENAIC_LDFLAGS) -lcrypto -lssl -lm -Wall -Wextra -O2
+	@echo ">> SDK libraries built in build/sdk"
+
+.PHONY: install-sdk
+install-sdk: sdk-libs
+	@mkdir -p $(OPENAIC_SDK_LIBDIR) $(OPENAIC_SDK_INCDIR)/openaic $(OPENAIC_SDK_BINDIR) $(OPENAIC_SDK_PCDIR)
+	@$(MAKE) -C $(PATCH_DIR) install_sw DESTDIR=$(DESTDIR) >/tmp/openaic-install-sw.log 2>&1 || (tail -40 /tmp/openaic-install-sw.log; exit 1)
+	@cp -f lib/openaic.h lib/cjson/cJSON.h $(OPENAIC_SDK_INCDIR)/openaic/
+	@cp -f src/aick.h src/aick_jwk.h src/aick_spiffe.h src/aick_plugin.h src/aick_jwt_bridge.h src/aick_nonce_file.h src/aick_digest.h $(OPENAIC_SDK_INCDIR)/openaic/
+	@cp -f clc/clc.h clc/clc_profile.h $(OPENAIC_SDK_INCDIR)/openaic/
+	@cp -f build/sdk/libopenaic*.a build/sdk/libopenaic*.so* $(OPENAIC_SDK_LIBDIR)/
+	@cp -f build/openaic-tool $(OPENAIC_SDK_BINDIR)/
+	@sed -e 's|@PREFIX@|$(INSTALL_PREFIX)|g' -e 's|@VERSION@|$(OPENAIC_VERSION)|g' -e 's|@LIBSUBDIR@|$(OPENAIC_LIBSUBDIR)|g' packaging/openaic.pc.in > $(OPENAIC_SDK_PCDIR)/openaic.pc
+	@mkdir -p $(OPENAIC_SDK_LIBDIR)/cmake/openaic
+	@sed -e 's|@VERSION@|$(OPENAIC_VERSION)|g' -e 's|@PACKAGE_INCLUDE_INSTALL_DIR@|$(INSTALL_PREFIX)/include|g' -e 's|@PACKAGE_LIB_INSTALL_DIR@|$(INSTALL_PREFIX)/$(OPENAIC_LIBSUBDIR)|g' -e 's|@PACKAGE_INIT@||g' packaging/openaicConfig.cmake.in > $(OPENAIC_SDK_LIBDIR)/cmake/openaic/openaicConfig.cmake
+	@printf 'set(PACKAGE_VERSION "%s")\nset(PACKAGE_VERSION_COMPATIBLE TRUE)\n' "$(OPENAIC_VERSION)" > $(OPENAIC_SDK_LIBDIR)/cmake/openaic/openaicConfigVersion.cmake
+	@echo ">> SDK installed to $(DESTDIR)$(INSTALL_PREFIX)"
+
 .PHONY: check-json
 check-json:
-	@echo "cJSON vendored: $$(wc -l < lib/cjson/cJSON.c) lines, $$(wc -l < lib/cjson/cJSON.h) header lines"
+\t@echo "cJSON vendored: $$(wc -l < lib/cjson/cJSON.c) lines, $$(wc -l < lib/cjson/cJSON.h) header lines"
