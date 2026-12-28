@@ -16,7 +16,12 @@
 /* ── AIC-JWT bearer verification (needs libcrypto) ─────────────────────── */
 
 #if defined(AICK_HAVE_OPENSSL)
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
 #include <arpa/inet.h>
+#endif
 #include <time.h>
 #include <openssl/bn.h>
 #include <openssl/core_names.h>
@@ -954,14 +959,26 @@ static int jwt_check_pa(const cJSON *outer, const cJSON *pa, int64_t now,
 
 /* ── AIC-JWT step 7 constraint evaluators (aicjwt/constraints.go) ────── */
 
+#ifdef _WIN32
+static int aic_inet_pton(int af, const char *src, void *dst) {
+    return InetPtonA(af, src, dst) == 1 ? 1 : 0;
+}
+static void aic_gmtime_r(const time_t *t, struct tm *out) {
+    gmtime_s(out, t);
+}
+#else
+#define aic_inet_pton inet_pton
+#define aic_gmtime_r gmtime_r
+#endif
+
 static int jwt_parse_ip(const char *s, unsigned char out[16], int *v6) {
     if (s == NULL || s[0] == '\0')
         return 0;
-    if (inet_pton(AF_INET, s, out) == 1) {
+    if (aic_inet_pton(AF_INET, s, out) == 1) {
         *v6 = 0;
         return 1;
     }
-    if (inet_pton(AF_INET6, s, out) == 1) {
+    if (aic_inet_pton(AF_INET6, s, out) == 1) {
         *v6 = 1;
         return 1;
     }
@@ -1192,7 +1209,7 @@ static int jwt_eval_constraint_one(const cJSON *c, int strict, int64_t now,
         }
         time_t t = now > 0 ? (time_t)now : time(NULL);
         struct tm tm;
-        gmtime_r(&t, &tm);
+        aic_gmtime_r(&t, &tm);
         int cur = tm.tm_hour * 60 + tm.tm_min;
         int s = sh * 60 + sm, e = eh * 60 + em;
         if (s <= e) {

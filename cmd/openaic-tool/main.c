@@ -443,8 +443,8 @@ static int cmd_verify_jwt(int argc, char **argv)
     const char *req_params_text = NULL;
     const char *issuer_jwks_path = NULL, *principal_jwks_path = NULL;
     const char *replay_file = NULL;
-    const char *reg_allow[argc + 1];
-    const char *reg_deny[argc + 1];
+    const char *reg_allow[64];
+    const char *reg_deny[64];
     size_t nreg_allow = 0, nreg_deny = 0;
     aick_jwt_plugin_registry_t *preg = NULL;
     int64_t now = -1;
@@ -515,8 +515,16 @@ static int cmd_verify_jwt(int argc, char **argv)
         } else if (strcmp(argv[i], "--replay-file") == 0 && i + 1 < argc) {
             replay_file = argv[++i];
         } else if (strcmp(argv[i], "--plugin-registry-allow") == 0 && i + 1 < argc) {
+            if (nreg_allow >= sizeof reg_allow / sizeof reg_allow[0]) {
+                fprintf(stderr, "error: too many --plugin-registry-allow options\n");
+                return 2;
+            }
             reg_allow[nreg_allow++] = argv[++i];
         } else if (strcmp(argv[i], "--plugin-registry-deny") == 0 && i + 1 < argc) {
+            if (nreg_deny >= sizeof reg_deny / sizeof reg_deny[0]) {
+                fprintf(stderr, "error: too many --plugin-registry-deny options\n");
+                return 2;
+            }
             reg_deny[nreg_deny++] = argv[++i];
         } else if (argv[i][0] == '-' && token_path == NULL &&
                    i < argc - 1 && strcmp(argv[i], "-") != 0) {
