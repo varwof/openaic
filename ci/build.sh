@@ -60,4 +60,7 @@ mkdir -p test/vectors/out build
 echo "==> CLC core tests"
 make test-clc
 
+echo "==> SDK libs"
+make sdk-libs
+
 echo "==> build OK"
