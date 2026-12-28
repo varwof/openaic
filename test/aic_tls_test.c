@@ -63,6 +63,10 @@ end:
     ASN1_OCTET_STRING_free(os); X509_EXTENSION_free(ext); X509_free(x); EVP_PKEY_free(pk); EVP_PKEY_CTX_free(kctx); return ok;
 }
 
+static X509 *g_cb_cert = NULL;
+static int g_cb_calls = 0;
+static X509 *principal_cb(X509_STORE_CTX *ctx, const AIC_PRINCIPALUID *uid, void *arg){ (void)ctx;(void)uid;(void)arg; g_cb_calls++; return g_cb_cert; }
+
 static int make_cert_with_bad_aic(X509 **cert, EVP_PKEY **pkey, int critical){
     static const unsigned char bad[] = {0x30,0x03,0x02,0x01,0x2A};
     EVP_PKEY_CTX *kctx = EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, NULL);
@@ -181,6 +185,18 @@ int main(int argc,char**argv){
             CHECK(do_handshake_ex(s2,c2,&cvr,&svr)==0, "TLS fails on critical unverifiable AIC");
             CHECK(cvr == X509_V_ERR_AIC_PRINCIPAL_NOT_FOUND || cvr == X509_V_ERR_AIC_DELEGATION_SIGNATURE_INVALID,
                   "critical unverifiable AIC verify result");
+
+            /* same cert, principal callback invoked */
+            g_cb_calls = 0; g_cb_cert = NULL;
+            s2=SSL_CTX_new(TLS_server_method());
+            c2=SSL_CTX_new(TLS_client_method());
+            SSL_CTX_use_certificate(s2,bc); SSL_CTX_use_PrivateKey(s2,bk); SSL_CTX_check_private_key(s2);
+            SSL_CTX_set_verify(s2, SSL_VERIFY_NONE, NULL);
+            X509_STORE_add_cert(SSL_CTX_get_cert_store(c2), bc);
+            X509_STORE_set_aic_principal_cb(SSL_CTX_get_cert_store(c2), principal_cb, NULL);
+            SSL_CTX_set_verify(c2, SSL_VERIFY_PEER, NULL);
+            CHECK(do_handshake_ex(s2,c2,&cvr,&svr)==0, "TLS fails when principal callback returns NULL");
+            CHECK(g_cb_calls > 0, "principal callback invoked in TLS");
             SSL_CTX_free(s2); SSL_CTX_free(c2); X509_free(bc); EVP_PKEY_free(bk);
         }
         free(der);
