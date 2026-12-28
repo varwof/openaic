@@ -46,8 +46,9 @@ func selfSigned(key *ecdsa.PrivateKey, cn, realm string, extra []pkix.Extension)
 		Subject:         pkix.Name{CommonName: cn, Organization: []string{realm}},
 		NotBefore:       time.Now().Add(-time.Hour),
 		NotAfter:        time.Now().Add(30 * 24 * time.Hour),
-		KeyUsage:        x509.KeyUsageDigitalSignature,
-		ExtKeyUsage:     []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+		KeyUsage:        x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		ExtKeyUsage:     []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth},
+		DNSNames:        []string{"localhost"},
 		ExtraExtensions: extra,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)

@@ -36,6 +36,8 @@ end:
     EVP_PKEY_CTX_free(kctx); EVP_PKEY_free(pk); X509_free(x); return ok;
 }
 
+static X509 *load_cert(const char *p){ FILE*f=fopen(p,"rb"); X509*x=f?PEM_read_X509(f,NULL,NULL,NULL):NULL; if(f)fclose(f); return x; }
+static EVP_PKEY *load_key(const char *p){ FILE*f=fopen(p,"rb"); EVP_PKEY*k=f?PEM_read_PrivateKey(f,NULL,NULL,NULL):NULL; if(f)fclose(f); return k; }
 static unsigned char *load_der(const char *path, long *len){
     FILE *f=fopen(path,"rb"); unsigned char *buf=NULL; if(!f) return NULL;
     fseek(f,0,SEEK_END); *len=ftell(f); fseek(f,0,SEEK_SET);
@@ -200,6 +202,36 @@ int main(int argc,char**argv){
             SSL_CTX_free(s2); SSL_CTX_free(c2); X509_free(bc); EVP_PKEY_free(bk);
         }
         free(der);
+    }
+
+    /* real AIC cert in TLS (self-signed, principal via callback) */
+    {
+        char p1[1024],p2[1024],p3[1024];
+        snprintf(p1,sizeof(p1),"%s/aic-good.pem",vd);
+        snprintf(p2,sizeof(p2),"%s/aic-good-key.pem",vd);
+        snprintf(p3,sizeof(p3),"%s/user-principal.pem",vd);
+        X509 *ac=load_cert(p1); EVP_PKEY *ak=load_key(p2); X509 *pu=load_cert(p3);
+        CHECK(ac&&ak&&pu, "load real AIC TLS certs");
+        if (ac&&ak&&pu) {
+            SSL_CTX *s2=SSL_CTX_new(TLS_server_method());
+            SSL_CTX *c2=SSL_CTX_new(TLS_client_method());
+            CHECK(SSL_CTX_use_certificate(s2,ac)==1, "AIC server cert");
+            CHECK(SSL_CTX_use_PrivateKey(s2,ak)==1, "AIC server key");
+            SSL_CTX_set_verify(s2, SSL_VERIFY_NONE, NULL);
+            X509_STORE_add_cert(SSL_CTX_get_cert_store(c2), ac);
+            SSL_CTX_set_verify(c2, SSL_VERIFY_PEER, NULL);
+            X509_VERIFY_PARAM_set1_host(SSL_CTX_get0_param(c2), "localhost", 0);
+            g_cb_calls=0; g_cb_cert=pu;
+            X509_STORE_set_aic_principal_cb(SSL_CTX_get_cert_store(c2), principal_cb, NULL);
+            SSL_CTX_set_aic_verify(c2, AIC_VERIFY_DEFAULT);
+            long cvr2=-1,svr2=-1;
+            CHECK(do_handshake_ex(s2,c2,&cvr2,&svr2)==1, "TLS succeeds with valid AIC cert");
+            CHECK(cvr2==X509_V_OK, "valid AIC TLS verify result ok");
+            CHECK(g_cb_calls>0, "principal callback used for valid AIC TLS");
+            SSL_CTX_free(s2); SSL_CTX_free(c2);
+        }
+        X509_free(ac); EVP_PKEY_free(ak); X509_free(pu);
+        g_cb_cert=NULL; g_cb_calls=0;
     }
 
     /* session resumption smoke (behavior unchanged) */
