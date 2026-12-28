@@ -281,6 +281,34 @@ int main(int argc, char **argv) {
         X509_free(badnc); X509_free(badc);
     }
 
+    /* duplicate AIC extension */
+    {
+        static const unsigned char bad[] = {0x30, 0x03, 0x02, 0x01, 0x2A};
+        X509 *x=NULL; EVP_PKEY_CTX *kctx = EVP_PKEY_CTX_new_id(EVP_PKEY_RSA,NULL);
+        EVP_PKEY *pk=NULL; ASN1_OCTET_STRING *os=ASN1_OCTET_STRING_new();
+        X509_EXTENSION *ext=NULL;
+        if (kctx && EVP_PKEY_keygen_init(kctx)>0 && EVP_PKEY_CTX_set_rsa_keygen_bits(kctx,2048)>0 && EVP_PKEY_keygen(kctx,&pk)>0) {
+            x=X509_new(); ASN1_INTEGER_set(X509_get_serialNumber(x),2);
+            X509_gmtime_adj(X509_get_notBefore(x),0); X509_gmtime_adj(X509_get_notAfter(x),3600);
+            X509_set_pubkey(x,pk);
+            { X509_NAME *n=X509_get_subject_name(x); X509_NAME_add_entry_by_txt(n,"CN",MBSTRING_ASC,(unsigned char*)"dup",-1,-1,0); X509_set_issuer_name(x,n); }
+            ASN1_OCTET_STRING_set(os,bad,sizeof(bad));
+            ext=X509_EXTENSION_create_by_NID(NULL,NID_AIC,0,os);
+            X509_add_ext(x,ext,-1);
+            X509_add_ext(x,ext,-1);
+            X509_sign(x,pk,EVP_sha256());
+        }
+        if (x) {
+            X509_STORE *store=X509_STORE_new(); X509_STORE_CTX *ctx=X509_STORE_CTX_new();
+            X509_STORE_add_cert(store,x); X509_STORE_CTX_init(ctx,store,x,NULL);
+            X509_VERIFY_PARAM_set_aic_flags(X509_STORE_CTX_get0_param(ctx), AIC_VERIFY_DEFAULT);
+            CHECK(X509_verify_cert(ctx)==0, "duplicate AIC extension fails");
+            CHECK(X509_STORE_CTX_get_error(ctx)==X509_V_ERR_AIC_EXTENSION_INVALID, "duplicate AIC gives invalid error");
+            X509_STORE_CTX_free(ctx); X509_STORE_free(store);
+        }
+        X509_EXTENSION_free(ext); ASN1_OCTET_STRING_free(os); EVP_PKEY_free(pk); EVP_PKEY_CTX_free(kctx); X509_free(x);
+    }
+
     /* store setter API */
     {
         X509_STORE *store = X509_STORE_new();
