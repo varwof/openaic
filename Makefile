@@ -230,6 +230,18 @@ install-sdk: sdk-libs
 	@printf 'set(PACKAGE_VERSION "%s")\nset(PACKAGE_VERSION_COMPATIBLE TRUE)\n' "$(OPENAIC_VERSION)" > $(OPENAIC_SDK_LIBDIR)/cmake/openaic/openaicConfigVersion.cmake
 	@echo ">> SDK installed to $(DESTDIR)$(INSTALL_PREFIX)"
 
+.PHONY: test-sdk
+test-sdk:
+	@rm -rf /tmp/openaic-sdk-stage
+	@$(MAKE) install-sdk DESTDIR=/tmp/openaic-sdk-stage OPENAIC_LIBSUBDIR=$(OPENAIC_LIBSUBDIR) >/tmp/openaic-sdk-install.log 2>&1 || (tail -40 /tmp/openaic-sdk-install.log; exit 1)
+	@STAGE=/tmp/openaic-sdk-stage$(INSTALL_PREFIX); \
+	printf '%s\n' '#include <stdio.h>' '#include <openssl/aic.h>' '#include <openaic/openaic.h>' '#include <openaic/clc.h>' 'int main(void){printf("%s\\n", X509_verify_cert_error_string(X509_V_ERR_AIC_MISSING)); printf("%s\\n", CLC_REVISION_STRING); return 0;}' > /tmp/openaic-sdk-consumer.c; \
+	$(CC) -o /tmp/openaic-sdk-consumer /tmp/openaic-sdk-consumer.c -I"$$STAGE/include" -I"$$STAGE/include/openaic" -DAICK_HAVE_OPENSSL -L"$$STAGE/$(OPENAIC_LIBSUBDIR)" -lopenaic -lopenaic-clc -lopenaic-cjson -lssl -lcrypto -lm -Wl,-rpath,"$$STAGE/$(OPENAIC_LIBSUBDIR)"; \
+	/tmp/openaic-sdk-consumer >/tmp/openaic-sdk-consumer.out; \
+	grep -q "AIC extension required but missing" /tmp/openaic-sdk-consumer.out; \
+	grep -q "CLC-1.20" /tmp/openaic-sdk-consumer.out
+	@echo ">> SDK consumer smoke OK"
+
 .PHONY: check-json
 check-json:
 \t@echo "cJSON vendored: $$(wc -l < lib/cjson/cJSON.c) lines, $$(wc -l < lib/cjson/cJSON.h) header lines"
