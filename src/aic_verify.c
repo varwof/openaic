@@ -24,6 +24,7 @@
 #include <openssl/x509v3.h>
 #include <openssl/x509_vfy.h>
 
+#include "x509_local.h"
 #include "v3_aic.h"
 #include "aic_verify.h"
 
@@ -1264,17 +1265,28 @@ static X509 *aic_find_user_by_keyhash(const AIC_PRINCIPALUID *pu,
 struct aic_replay_ctx_st {
     unsigned char (*nonces)[32];
     size_t n, cap;
+    CRYPTO_RWLOCK *lock;
 };
 
 AIC_REPLAY_CTX *AIC_replay_new(void)
 {
-    return OPENSSL_zalloc(sizeof(AIC_REPLAY_CTX));
+    AIC_REPLAY_CTX *ctx = OPENSSL_zalloc(sizeof(*ctx));
+
+    if (ctx == NULL)
+        return NULL;
+    ctx->lock = CRYPTO_THREAD_lock_new();
+    if (ctx->lock == NULL) {
+        OPENSSL_free(ctx);
+        return NULL;
+    }
+    return ctx;
 }
 
 void AIC_replay_free(AIC_REPLAY_CTX *ctx)
 {
     if (ctx == NULL)
         return;
+    CRYPTO_THREAD_lock_free(ctx->lock);
     OPENSSL_free(ctx->nonces);
     OPENSSL_free(ctx);
 }
@@ -1284,26 +1296,38 @@ int AIC_replay_check(AIC_REPLAY_CTX *ctx, const unsigned char *nonce,
 {
     size_t i;
     unsigned char (*p)[32];
-    if (ctx == NULL || nonce_len != 32)
+    int ret = 0;
+
+    if (ctx == NULL || nonce_len != 32 || ctx->lock == NULL)
+        return 0;
+    if (!CRYPTO_THREAD_write_lock(ctx->lock))
         return 0;
     if (ctx->n >= AIC_REPLAY_MAX_ENTRIES)
-        return 0; /* fail closed at the replay-cache bound */
+        goto out; /* fail closed at the replay-cache bound */
     for (i = 0; i < ctx->n; i++) {
         if (CRYPTO_memcmp(ctx->nonces[i], nonce, 32) == 0)
-            return 0;  /* replay */
+            goto out;  /* replay */
     }
     if (ctx->n == ctx->cap) {
         size_t newcap = ctx->cap == 0 ? 8 : ctx->cap * 2;
         p = OPENSSL_realloc(ctx->nonces, newcap * sizeof(ctx->nonces[0]));
         if (p == NULL)
-            return 0;
+            goto out;
         ctx->nonces = p;
         ctx->cap = newcap;
     }
     memcpy(ctx->nonces[ctx->n], nonce, 32);
     ctx->n++;
-    return 1;
+    ret = 1;
+out:
+    CRYPTO_THREAD_unlock(ctx->lock);
+    return ret;
 }
+
+static int aic_verify_cert_core(X509 *cert, STACK_OF(X509) *untrusted,
+                                X509_STORE_CTX *ctx,
+                                const AIC_VERIFY_OPTS *opts,
+                                int *x509_err);
 
 /*
  * ── high-level verify ─────────────────────────────────────────────────────
@@ -1312,70 +1336,166 @@ int AIC_replay_check(AIC_REPLAY_CTX *ctx, const unsigned char *nonce,
 int AIC_verify_cert(X509 *cert, STACK_OF(X509) *untrusted,
                     const AIC_VERIFY_OPTS *opts)
 {
+    int x509_err = X509_V_OK;
+    return aic_verify_cert_core(cert, untrusted, NULL, opts, &x509_err);
+}
+
+static int aic_set_err(int *x509_err, int code)
+{
+    if (x509_err != NULL)
+        *x509_err = code;
+    return 0;
+}
+
+static X509 *aic_find_principal(X509_STORE_CTX *ctx, STACK_OF(X509) *untrusted,
+                                const AIC_PRINCIPALUID *uid,
+                                unsigned int flags, int *x509_err)
+{
+    X509_STORE *store = ctx != NULL ? X509_STORE_CTX_get0_store(ctx) : NULL;
+    X509 *cand = NULL;
+
+    if ((flags & AIC_VERIFY_CHECK_SPKI) == 0) {
+        if (untrusted != NULL && sk_X509_num(untrusted) > 0)
+            return sk_X509_value(untrusted, 0);
+        return NULL;
+    }
+
+    if (store != NULL && store->aic_principal_cb != NULL) {
+        cand = store->aic_principal_cb(ctx, uid, store->aic_principal_arg);
+        if (cand != NULL) {
+            /* Verify the returned cert actually matches keyHash. */
+            unsigned char md[EVP_MAX_MD_SIZE];
+            unsigned int mdlen = 0;
+            const EVP_MD *hash = aic_hash_md_for_pu(uid);
+            X509_PUBKEY *spk = X509_get_X509_PUBKEY(cand);
+            unsigned char *spki = NULL;
+            int spki_len = 0;
+            if (hash == NULL)
+                return NULL;
+            if (spk != NULL)
+                spki_len = i2d_X509_PUBKEY(spk, &spki);
+            if (spki_len <= 0 || !EVP_Digest(spki, (size_t)spki_len, md, &mdlen, hash, NULL)
+                || (size_t)ASN1_STRING_length(uid->keyHash) != mdlen
+                || CRYPTO_memcmp(ASN1_STRING_get0_data(uid->keyHash), md, mdlen) != 0) {
+                OPENSSL_free(spki);
+                aic_set_err(x509_err, X509_V_ERR_AIC_PRINCIPAL_MISMATCH);
+                return NULL;
+            }
+            OPENSSL_free(spki);
+            return cand;
+        }
+        /* callback returned NULL - fall through to local search */
+    }
+
+    cand = aic_find_user_by_keyhash(uid, untrusted);
+    if (cand != NULL)
+        return cand;
+    /* Try the verified chain too. */
+    if (ctx != NULL) {
+        STACK_OF(X509) *chain = X509_STORE_CTX_get0_chain(ctx);
+        cand = aic_find_user_by_keyhash(uid, chain);
+        if (cand != NULL)
+            return cand;
+    }
+
+    /* Distinguish "not found" from "mismatch" by looking for candidates. */
+    if (untrusted != NULL) {
+        /* no keyhash match in provided certs */
+    }
+    aic_set_err(x509_err, X509_V_ERR_AIC_PRINCIPAL_NOT_FOUND);
+    return NULL;
+}
+
+/* Core verification. Returns 1 on success, 0 on failure, -1 if no AIC and
+ * not required. Sets *x509_err to a precise X509_V_ERR_AIC_* reason on failure. */
+static int aic_verify_cert_core(X509 *cert, STACK_OF(X509) *untrusted,
+                                X509_STORE_CTX *ctx,
+                                const AIC_VERIFY_OPTS *opts,
+                                int *x509_err)
+{
     AIC *aic = NULL;
     X509 *userCert = NULL;
-    int crit = 0, rc = -1;
+    int crit = 0, idx = -1, ret = 0;
     unsigned int flags;
     const AIC_DELEGATIONAUTH *da;
+    X509_STORE *store = ctx != NULL ? X509_STORE_CTX_get0_store(ctx) : NULL;
 
+    if (x509_err != NULL)
+        *x509_err = X509_V_OK;
     if (cert == NULL)
-        return 0;
-    flags = opts == NULL ? (AIC_VERIFY_CHECK_SPKI | AIC_VERIFY_VERIFY_DA) : opts->flags;
+        return aic_set_err(x509_err, X509_V_ERR_AIC_EXTENSION_INVALID);
+
+    flags = opts == NULL ? AIC_VERIFY_DEFAULT : opts->flags;
+
+    idx = X509_get_ext_by_NID(cert, NID_AIC, -1);
+    if (idx < 0) {
+        if (flags & AIC_VERIFY_REQUIRE)
+            return aic_set_err(x509_err, X509_V_ERR_AIC_MISSING);
+        return -1;
+    }
+    if (X509_get_ext_by_NID(cert, NID_AIC, idx) >= 0)
+        return aic_set_err(x509_err, X509_V_ERR_AIC_EXTENSION_INVALID);
 
     aic = X509_get_ext_d2i(cert, NID_AIC, &crit, NULL);
     if (aic == NULL)
-        return (flags & AIC_VERIFY_REQUIRE) ? 0 : -1;
+        return aic_set_err(x509_err, X509_V_ERR_AIC_EXTENSION_INVALID);
 
-    if (!AIC_validate(aic, NULL))
-        goto fail;
+    if (!AIC_validate(aic, NULL)) {
+        aic_set_err(x509_err, X509_V_ERR_AIC_EXTENSION_INVALID);
+        goto out;
+    }
 
     if (flags & AIC_VERIFY_CHECK_SPIFFE) {
         char spiffe_san[512];
         char agent_buf[257];
         int alen = ASN1_STRING_length(aic->agentId);
-        if (alen < 0 || alen > 256)
-            goto fail;
+        if (alen < 0 || alen > 256) {
+            aic_set_err(x509_err, X509_V_ERR_AIC_POLICY_INVALID);
+            goto out;
+        }
         memcpy(agent_buf, ASN1_STRING_get0_data(aic->agentId), (size_t)alen);
         agent_buf[alen] = '\0';
-        int san_rc = aic_cert_spiffe_san(cert, spiffe_san, sizeof spiffe_san);
-        if (san_rc < 0 ||
-            (san_rc > 0 && !AIC_validate_spiffe_agent_id(spiffe_san, agent_buf)))
-            goto fail;
+        {
+            int san_rc = aic_cert_spiffe_san(cert, spiffe_san, sizeof spiffe_san);
+            if (san_rc < 0 ||
+                (san_rc > 0 && !AIC_validate_spiffe_agent_id(spiffe_san, agent_buf))) {
+                aic_set_err(x509_err, X509_V_ERR_AIC_POLICY_INVALID);
+                goto out;
+            }
+        }
     }
 
-    if (flags & AIC_VERIFY_CHECK_SPKI) {
-        userCert = aic_find_user_by_keyhash(aic->principalUid, untrusted);
-        if (userCert == NULL)
-            goto fail;
-    } else if (untrusted != NULL && sk_X509_num(untrusted) > 0) {
-        /* CHECK_SPKI off: skip the keyHash cross-check, but VERIFY_DA still
-         * needs a public key to validate the DA signature against. Use the
-         * caller-provided principal cert without requiring a keyHash match. */
-        userCert = sk_X509_value(untrusted, 0);
+    if ((flags & AIC_VERIFY_CHECK_SPKI) || (flags & AIC_VERIFY_VERIFY_DA)) {
+        userCert = aic_find_principal(ctx, untrusted, aic->principalUid, flags, x509_err);
+        if (userCert == NULL) {
+            if (x509_err != NULL && *x509_err == X509_V_OK)
+                *x509_err = X509_V_ERR_AIC_PRINCIPAL_NOT_FOUND;
+            goto out;
+        }
     }
 
     if (flags & AIC_VERIFY_REQUIRE_PQC) {
         da = AIC_get_delegationAuthorization(aic);
         if (da == NULL || da->signatureAlgorithm == NULL
-            || !AIC_is_pqc_signature_oid(da->signatureAlgorithm->algorithm))
-            goto fail;
-        if (!aic_cert_outer_sig_is_pqc(cert) || !aic_cert_spki_is_pqc(cert))
-            goto fail;
+            || !AIC_is_pqc_signature_oid(da->signatureAlgorithm->algorithm)) {
+            aic_set_err(x509_err, X509_V_ERR_AIC_POLICY_INVALID);
+            goto out;
+        }
+        if (!aic_cert_outer_sig_is_pqc(cert) || !aic_cert_spki_is_pqc(cert)) {
+            aic_set_err(x509_err, X509_V_ERR_AIC_POLICY_INVALID);
+            goto out;
+        }
         if (userCert != NULL
             && (!aic_cert_outer_sig_is_pqc(userCert)
-                || !aic_cert_spki_is_pqc(userCert)))
-            goto fail;
+                || !aic_cert_spki_is_pqc(userCert))) {
+            aic_set_err(x509_err, X509_V_ERR_AIC_POLICY_INVALID);
+            goto out;
+        }
     }
 
     if (flags & AIC_VERIFY_VERIFY_DA) {
-        if (userCert == NULL)
-            goto fail;
         da = AIC_get_delegationAuthorization(aic);
         {
-            /* DA v2 binds the delegation to the agent key actually being
-             * certified, so the agent SPKI comes from `cert` itself.
-             * Use the principal's raw SPKI so Composite ML-DSA keys work
-             * even though OpenSSL 3.5 cannot decode their SPKI to EVP_PKEY. */
             X509_PUBKEY *uspk = X509_get_X509_PUBKEY(userCert);
             X509_PUBKEY *aspk = X509_get_X509_PUBKEY(cert);
             unsigned char *uspki = NULL, *aspki = NULL;
@@ -1391,111 +1511,107 @@ int AIC_verify_cert(X509 *cert, STACK_OF(X509) *untrusted,
                                     NULL);
             OPENSSL_free(uspki);
             OPENSSL_free(aspki);
-            if (!ok)
-                goto fail;
+            if (!ok) {
+                aic_set_err(x509_err, X509_V_ERR_AIC_DELEGATION_SIGNATURE_INVALID);
+                goto out;
+            }
         }
     }
 
-    /* Replay state is updated only after all AIC/DA/SPKI checks pass, so a
-     * forged or invalid certificate cannot pre-burn a legitimate nonce. */
     if (flags & AIC_VERIFY_REPLAY) {
         da = AIC_get_delegationAuthorization(aic);
         if (da != NULL && da->nonce != NULL) {
             AIC_REPLAY_CTX *rcache = opts != NULL ? opts->replay : NULL;
-            if (rcache == NULL)
-                goto fail;
-            if (!AIC_replay_check(rcache, da->nonce->data, da->nonce->length))
-                goto fail;
+            if (rcache == NULL && store != NULL)
+                rcache = store->aic_replay;
+            if (rcache == NULL || !AIC_replay_check(rcache, da->nonce->data, da->nonce->length)) {
+                aic_set_err(x509_err, X509_V_ERR_AIC_REPLAY);
+                goto out;
+            }
         }
     }
 
-    rc = 1;
-    goto out;
- fail:
-    rc = 0;
- out:
+    ret = 1;
+out:
     AIC_free(aic);
-    return rc;
+    return ret;
 }
 
-/*
- * ── X509_STORE_CTX callback + X509_VERIFY_PARAM flags ─────────────────────
- *
- * The param extension uses a small, separately-managed table keyed by the
- * X509_VERIFY_PARAM address, so the param struct itself is untouched.
- */
-
-struct aic_param_state {
-    const X509_VERIFY_PARAM *param;
-    unsigned int flags;
-};
-
-static struct aic_param_state *aic_param_reg = NULL;
-static size_t aic_param_reg_n = 0, aic_param_reg_cap = 0;
-
-static unsigned int aic_param_lookup(const X509_VERIFY_PARAM *param)
+int AIC_verify_chain_ctx(X509_STORE_CTX *ctx, X509 *cert, int critical,
+                         unsigned int flags)
 {
-    size_t i;
-    for (i = 0; i < aic_param_reg_n; i++)
-        if (aic_param_reg[i].param == param)
-            return aic_param_reg[i].flags;
+    AIC_VERIFY_OPTS opts;
+    STACK_OF(X509) *untrusted;
+    int verr = X509_V_OK;
+    int rc;
+
+    if (critical)
+        flags |= AIC_VERIFY_DEFAULT;
+    if (!critical && flags == 0)
+        return 1;
+
+    opts.flags = flags;
+    opts.replay = NULL;
+    untrusted = ctx != NULL ? X509_STORE_CTX_get0_untrusted(ctx) : NULL;
+    rc = aic_verify_cert_core(cert, untrusted, ctx, &opts, &verr);
+    if (rc == 1)
+        return 1;
+    if (rc < 0) {
+        /* no AIC */
+        if (flags & AIC_VERIFY_REQUIRE) {
+            X509_STORE_CTX_set_error(ctx, X509_V_ERR_AIC_MISSING);
+            return 0;
+        }
+        return 1;
+    }
+    if (verr == X509_V_OK)
+        verr = X509_V_ERR_AIC_EXTENSION_INVALID;
+    X509_STORE_CTX_set_error(ctx, verr);
     return 0;
 }
+/*
+ * ── X509_VERIFY_PARAM flags / store integration ───────────────────────────
+ */
 
 int X509_VERIFY_PARAM_set_aic_flags(X509_VERIFY_PARAM *param, unsigned int flags)
 {
-    struct aic_param_state *reg;
-    size_t i, newcap;
     if (param == NULL)
         return 0;
-    for (i = 0; i < aic_param_reg_n; i++)
-        if (aic_param_reg[i].param == param) {
-            aic_param_reg[i].flags = flags;
-            return 1;
-        }
-    if (aic_param_reg_n == aic_param_reg_cap) {
-        newcap = aic_param_reg_cap == 0 ? 4 : aic_param_reg_cap * 2;
-        reg = OPENSSL_realloc(aic_param_reg, newcap * sizeof(*reg));
-        if (reg == NULL)
-            return 0;
-        aic_param_reg = reg;
-        aic_param_reg_cap = newcap;
-    }
-    aic_param_reg[aic_param_reg_n].param = param;
-    aic_param_reg[aic_param_reg_n].flags = flags;
-    aic_param_reg_n++;
+    if ((flags & ~AIC_VERIFY_ALL) != 0)
+        return 0;
+    param->aic_flags = flags;
     return 1;
 }
 
 unsigned int X509_VERIFY_PARAM_get_aic_flags(const X509_VERIFY_PARAM *param)
 {
-    return aic_param_lookup(param);
+    if (param == NULL)
+        return 0;
+    return param->aic_flags;
 }
 
+int X509_STORE_set_aic_principal_cb(X509_STORE *store,
+                                    AIC_principal_lookup_cb cb, void *arg)
+{
+    if (store == NULL)
+        return 0;
+    store->aic_principal_cb = cb;
+    store->aic_principal_arg = arg;
+    return 1;
+}
+
+int X509_STORE_set_aic_replay(X509_STORE *store, AIC_REPLAY_CTX *replay)
+{
+    if (store == NULL)
+        return 0;
+    store->aic_replay = replay;
+    return 1;
+}
+
+/* Deprecated compatibility shim. AIC verification is integrated into
+ * X509_verify_cert() when critical or flags are configured. */
 int aic_verify_cb(int ok, X509_STORE_CTX *ctx)
 {
-    unsigned int flags;
-    X509 *cert;
-
-    if (ctx == NULL)
-        return ok;
-    flags = aic_param_lookup(X509_STORE_CTX_get0_param(ctx));
-    if (flags == 0 || !ok)
-        return ok;  /* pass-through when AIC not requested */
-
-    cert = X509_STORE_CTX_get0_cert(ctx);
-    if (cert == NULL)
-        return 0;
-
-    {
-        AIC_VERIFY_OPTS opts;
-        STACK_OF(X509) *untrusted = X509_STORE_CTX_get0_untrusted(ctx);
-        int rc;
-        opts.flags = flags;
-        opts.replay = NULL;
-        rc = AIC_verify_cert(cert, untrusted, &opts);
-        if (rc < 0)
-            return ok;  /* no AIC, not required */
-        return rc == 1;
-    }
+    (void)ctx;
+    return ok;
 }

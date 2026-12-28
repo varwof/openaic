@@ -585,6 +585,30 @@ int main(int argc, char **argv)
 
     sk_X509_pop_free(untrusted, X509_free);
     X509_free(user);
+    /* P1: X509_VERIFY_PARAM AIC flags (no global table, inherit-safe). */
+    {
+        X509_VERIFY_PARAM *p1 = X509_VERIFY_PARAM_new();
+        X509_VERIFY_PARAM *p2 = X509_VERIFY_PARAM_new();
+        CHECK(p1 != NULL && p2 != NULL, "AIC param alloc");
+        CHECK(X509_VERIFY_PARAM_get_aic_flags(p1) == 0, "AIC param default 0");
+        CHECK(X509_VERIFY_PARAM_set_aic_flags(p1, AIC_VERIFY_DEFAULT) == 1, "AIC param set");
+        CHECK(X509_VERIFY_PARAM_get_aic_flags(p1) == AIC_VERIFY_DEFAULT, "AIC param get");
+        CHECK(X509_VERIFY_PARAM_set1(p2, p1) == 1, "AIC param set1");
+        CHECK(X509_VERIFY_PARAM_get_aic_flags(p2) == AIC_VERIFY_DEFAULT, "AIC param inherited by set1");
+        CHECK(X509_VERIFY_PARAM_set_aic_flags(p1, 0xFFFF) == 0, "AIC param rejects unknown flags");
+        X509_VERIFY_PARAM_free(p1);
+        X509_VERIFY_PARAM_free(p2);
+    }
+
+    /* P1: AIC_VERIFY_REQUIRE on cert without AIC. */
+    {
+        AIC_VERIFY_OPTS ro;
+        memset(&ro, 0, sizeof(ro));
+        ro.flags = AIC_VERIFY_REQUIRE | AIC_VERIFY_DEFAULT;
+        rc = AIC_verify_cert(user, NULL, &ro);
+        CHECK(rc == 0, "REQUIRE rejects cert without AIC");
+    }
+
     X509_free(agent);
     X509_free(tampered);
     X509_free(mismatch);
