@@ -92,9 +92,21 @@ Additional AIC -03 policy flags (all off by default):
   unknown critical extension rejection, exact `principalUid.keyHash` length,
   requestedLifetime bounds and capability/constraint length limits.
 
-## Off by default, explicitly enabled
+## Verification policy
 
-Stock OpenSSL 3.5 verification behaviour is **not changed**. To enable:
+- AIC certificates default to `critical=false` in current spec/signing flows.
+- Verification is integrated into `X509_verify_cert()` / TLS certificate chain
+  verification:
+  - **critical AIC** is verified automatically (fail closed if verification fails)
+  - **non-critical AIC** is verified when AIC verification flags are configured
+  - certificates with no AIC remain accepted unless `AIC_VERIFY_REQUIRE` is set
+- `X509_V_FLAG_IGNORE_CRITICAL` does not bypass AIC verification failures.
+- `aic_verify_cb()` remains as a deprecated compatibility no-op.
+
+Stock OpenSSL verification behaviour for certificates without AIC is unchanged
+unless AIC verification is explicitly required.
+
+To enable for non-critical AIC (or to add policy flags):
 
 ```c
 #include <openssl/x509_vfy.h>
