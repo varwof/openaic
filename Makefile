@@ -138,6 +138,11 @@ test-aic: build test-helper
 		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
 		-lcrypto -lssl -Wall -Wextra -O2
 	@./build/aic_ext_test test/vectors/out
+	@$(CC) -o build/aic_chain_test test/aic_chain_test.c lib/openaic.c lib/cjson/cJSON.c \
+		-Ilib -Ilib/cjson -Isrc -I$(PATCH_DIR)/include \
+		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
+		-lcrypto -lssl -Wall -Wextra -O2
+	@./build/aic_chain_test test/vectors/out
 	@echo ">> AIC extension tests OK"
 
 # ── patch regeneration ────────────────────────────────────────────────────
