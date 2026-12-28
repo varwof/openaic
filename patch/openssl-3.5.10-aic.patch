@@ -1790,17 +1790,17 @@ index 5d4c2fd..c719e24 100644
  extern const X509V3_EXT_METHOD ossl_v3_issued_on_behalf_of;
  extern const X509V3_EXT_METHOD ossl_v3_authority_attribute_identifier;
 diff --git a/crypto/x509/standard_exts.h b/crypto/x509/standard_exts.h
-index a05213e..5ec6ec7 100644
+index a05213e..b9902f8 100644
 --- a/crypto/x509/standard_exts.h
 +++ b/crypto/x509/standard_exts.h
-@@ -75,6 +75,7 @@ static const X509V3_EXT_METHOD *standard_exts[] = {
-     &ossl_v3_authority_attribute_identifier,
-     &ossl_v3_role_spec_cert_identifier,
-     &ossl_v3_battcons,
+@@ -92,6 +92,7 @@ static const X509V3_EXT_METHOD *standard_exts[] = {
+     &ossl_v3_attribute_mappings,
+     &ossl_v3_holder_name_constraints,
+     &ossl_v3_associated_info,
 +    &ossl_v3_aic,
-     &ossl_v3_delegated_name_constraints,
-     &ossl_v3_time_specification,
-     &ossl_v3_attribute_descriptor,
+ };
+ 
+ /* Number of standard extensions */
 diff --git a/crypto/x509/v3_aic.c b/crypto/x509/v3_aic.c
 new file mode 100644
 index 0000000..8e9614c
