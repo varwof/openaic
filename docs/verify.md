@@ -110,16 +110,15 @@ To enable for non-critical AIC (or to add policy flags):
 
 ```c
 #include <openssl/x509_vfy.h>
-#include "aic_verify.h"
+#include <openssl/aic.h>
 
-/* Method A: verify callback (recommended, composes with existing X509_STORE_CTX) */
-X509_VERIFY_PARAM_set_aic_flags(ctx->param, AIC_VERIFY_REQUIRE
-                                              | AIC_VERIFY_CHECK_SPKI
-                                              | AIC_VERIFY_VERIFY_DA);
-X509_STORE_CTX_set_verify_cb(ctx, aic_verify_cb);
+/* Method A: X.509 / TLS chain verification (recommended) */
+X509_VERIFY_PARAM_set_aic_flags(X509_STORE_CTX_get0_param(ctx),
+                                AIC_VERIFY_DEFAULT | AIC_VERIFY_REQUIRE);
+/* TLS: SSL_CTX_set_aic_verify(ctx_ssl, AIC_VERIFY_DEFAULT); */
 
 /* Method B: direct call (independent of X509_STORE_CTX) */
-AIC_VERIFY_OPTS opts = { .flags = AIC_VERIFY_CHECK_SPKI | AIC_VERIFY_VERIFY_DA };
+AIC_VERIFY_OPTS opts = { .flags = AIC_VERIFY_DEFAULT };
 int rc = AIC_verify_cert(agent_cert, untrusted, &opts);
 ```
 
