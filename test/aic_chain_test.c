@@ -73,7 +73,7 @@ end:
 int main(int argc, char **argv) {
     const char *vd = (argc > 1) ? argv[1] : "test/vectors/out";
     char path[1024];
-    X509 *agent, *user, *tampered, *ca, *leaf;
+    X509 *agent, *user, *tampered, *ca, *leaf, *crit_good = NULL, *crit_bad = NULL;
 
     snprintf(path, sizeof(path), "%s/aic-good.pem", vd);
     agent = load_cert(path);
@@ -85,7 +85,11 @@ int main(int argc, char **argv) {
     ca = load_cert(path);
     snprintf(path, sizeof(path), "%s/leaf-mldsa.pem", vd);
     leaf = load_cert(path);
-    CHECK(agent && user && tampered && ca && leaf, "load test certs");
+    snprintf(path, sizeof(path), "%s/aic-critical-good.pem", vd);
+    crit_good = load_cert(path);
+    snprintf(path, sizeof(path), "%s/aic-critical-tampered.pem", vd);
+    crit_bad = load_cert(path);
+    CHECK(agent && user && tampered && ca && leaf && crit_good && crit_bad, "load test certs");
 
     CHECK(strcmp(X509_verify_cert_error_string(X509_V_ERR_AIC_MISSING),
                  "AIC extension required but missing") == 0, "AIC missing error string");
@@ -191,6 +195,23 @@ int main(int argc, char **argv) {
         X509_STORE_CTX_free(ctx);
         X509_STORE_free(store);
         sk_X509_free(untrusted);
+    }
+
+    /* critical AIC */
+    {
+        X509_STORE *store=X509_STORE_new(); X509_STORE_CTX *ctx=X509_STORE_CTX_new();
+        STACK_OF(X509) *untrusted=sk_X509_new_null(); sk_X509_push(untrusted,user);
+        CHECK(X509_STORE_add_cert(store,crit_good)==1, "trust critical good");
+        CHECK(X509_STORE_CTX_init(ctx,store,crit_good,untrusted)==1, "init critical good");
+        /* no explicit flags: critical must still be verified */
+        CHECK(X509_verify_cert(ctx)==1, "critical valid AIC passes without explicit flags");
+        X509_STORE_CTX_free(ctx); X509_STORE_free(store);
+        store=X509_STORE_new(); ctx=X509_STORE_CTX_new();
+        CHECK(X509_STORE_add_cert(store,crit_bad)==1, "trust critical tampered");
+        CHECK(X509_STORE_CTX_init(ctx,store,crit_bad,untrusted)==1, "init critical tampered");
+        CHECK(X509_verify_cert(ctx)==0, "critical tampered AIC fails");
+        CHECK(X509_STORE_CTX_get_error(ctx)==X509_V_ERR_AIC_DELEGATION_SIGNATURE_INVALID, "critical tampered gives DA signature invalid");
+        X509_STORE_CTX_free(ctx); X509_STORE_free(store); sk_X509_free(untrusted);
     }
 
     /* principal callback path */
@@ -323,7 +344,7 @@ int main(int argc, char **argv) {
     CHECK(aic_verify_cb(1, NULL) == 1, "aic_verify_cb passthrough ok");
     CHECK(aic_verify_cb(0, NULL) == 0, "aic_verify_cb passthrough fail");
 
-    X509_free(agent); X509_free(user); X509_free(tampered); X509_free(ca); X509_free(leaf);
+    X509_free(agent); X509_free(user); X509_free(tampered); X509_free(ca); X509_free(leaf); X509_free(crit_good); X509_free(crit_bad);
     printf("%s: %d failure(s)\n", failures == 0 ? "PASS" : "FAIL", failures);
     return failures == 0 ? 0 : 1;
 }
