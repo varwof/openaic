@@ -35,6 +35,28 @@ end:
     EVP_PKEY_CTX_free(kctx); EVP_PKEY_free(pk); X509_free(x); return ok;
 }
 
+static int make_cert_with_bad_aic(X509 **cert, EVP_PKEY **pkey, int critical){
+    static const unsigned char bad[] = {0x30,0x03,0x02,0x01,0x2A};
+    EVP_PKEY_CTX *kctx = EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, NULL);
+    EVP_PKEY *pk=NULL; X509 *x=NULL; X509_EXTENSION *ext=NULL; ASN1_OCTET_STRING *os=NULL; int ok=0;
+    if(!kctx) return 0;
+    if(EVP_PKEY_keygen_init(kctx)<=0) goto end;
+    if(EVP_PKEY_CTX_set_rsa_keygen_bits(kctx,2048)<=0) goto end;
+    if(EVP_PKEY_keygen(kctx,&pk)<=0) goto end;
+    x=X509_new();
+    ASN1_INTEGER_set(X509_get_serialNumber(x),2);
+    X509_gmtime_adj(X509_get_notBefore(x),0); X509_gmtime_adj(X509_get_notAfter(x),3600);
+    X509_set_pubkey(x,pk);
+    { X509_NAME *n=X509_get_subject_name(x); X509_NAME_add_entry_by_txt(n,"CN",MBSTRING_ASC,(unsigned char*)"aic-bad",-1,-1,0); X509_set_issuer_name(x,n);} 
+    os=ASN1_OCTET_STRING_new(); ASN1_OCTET_STRING_set(os,bad,sizeof(bad));
+    ext=X509_EXTENSION_create_by_NID(NULL,NID_AIC,critical,os);
+    X509_add_ext(x,ext,-1);
+    X509_sign(x,pk,EVP_sha256());
+    *cert=x; *pkey=pk; ok=1; pk=NULL; x=NULL;
+end:
+    ASN1_OCTET_STRING_free(os); X509_EXTENSION_free(ext); X509_free(x); EVP_PKEY_free(pk); EVP_PKEY_CTX_free(kctx); return ok;
+}
+
 static int do_handshake_ex(SSL_CTX *sctx, SSL_CTX *cctx, long *c_verify, long *s_verify){
     SSL *ss=SSL_new(sctx), *cs=SSL_new(cctx); BIO *sio=NULL,*cio=NULL; int rc=0;
     if(c_verify) *c_verify = -1;
@@ -78,6 +100,22 @@ int main(void){
     SSL_CTX_set_aic_verify(cctx, 0);
     CHECK(do_handshake_ex(sctx,cctx,&cvr,&svr)==1, "handshake succeeds after clearing AIC flags");
     SSL_CTX_free(sctx); SSL_CTX_free(cctx);
+
+    /* critical invalid AIC should fail TLS automatically */
+    {
+        X509 *bc=NULL; EVP_PKEY *bk=NULL;
+        CHECK(make_cert_with_bad_aic(&bc,&bk,1)==1, "make critical invalid AIC cert");
+        SSL_CTX *s2 = SSL_CTX_new(TLS_server_method());
+        SSL_CTX *c2 = SSL_CTX_new(TLS_client_method());
+        SSL_CTX_use_certificate(s2,bc); SSL_CTX_use_PrivateKey(s2,bk); SSL_CTX_check_private_key(s2);
+        SSL_CTX_set_verify(s2, SSL_VERIFY_NONE, NULL);
+        X509_STORE_add_cert(SSL_CTX_get_cert_store(c2), bc);
+        SSL_CTX_set_verify(c2, SSL_VERIFY_PEER, NULL);
+        /* no AIC flags set: critical must still be enforced */
+        CHECK(do_handshake_ex(s2,c2,&cvr,&svr)==0, "TLS fails on critical invalid AIC without flags");
+        CHECK(cvr == X509_V_ERR_AIC_EXTENSION_INVALID, "TLS verify result is AIC_EXTENSION_INVALID");
+        SSL_CTX_free(s2); SSL_CTX_free(c2); X509_free(bc); EVP_PKEY_free(bk);
+    }
 
     X509_free(cert); EVP_PKEY_free(key);
     printf("%s: %d failure(s)\n", failures==0?"PASS":"FAIL", failures);
