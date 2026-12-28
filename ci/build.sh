@@ -63,4 +63,7 @@ make test-clc
 echo "==> SDK libs"
 make sdk-libs
 
+echo "==> SDK install smoke"
+make test-sdk
+
 echo "==> build OK"
