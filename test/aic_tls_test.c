@@ -117,6 +117,23 @@ int main(void){
         SSL_CTX_free(s2); SSL_CTX_free(c2); X509_free(bc); EVP_PKEY_free(bk);
     }
 
+    /* non-critical invalid AIC: no flags => compat pass */
+    {
+        X509 *bc=NULL; EVP_PKEY *bk=NULL;
+        CHECK(make_cert_with_bad_aic(&bc,&bk,0)==1, "make non-critical invalid AIC cert");
+        SSL_CTX *s2 = SSL_CTX_new(TLS_server_method());
+        SSL_CTX *c2 = SSL_CTX_new(TLS_client_method());
+        SSL_CTX_use_certificate(s2,bc); SSL_CTX_use_PrivateKey(s2,bk); SSL_CTX_check_private_key(s2);
+        SSL_CTX_set_verify(s2, SSL_VERIFY_NONE, NULL);
+        X509_STORE_add_cert(SSL_CTX_get_cert_store(c2), bc);
+        SSL_CTX_set_verify(c2, SSL_VERIFY_PEER, NULL);
+        CHECK(do_handshake_ex(s2,c2,&cvr,&svr)==1, "TLS passes on non-critical invalid AIC without flags");
+        SSL_CTX_set_aic_verify(c2, AIC_VERIFY_DEFAULT);
+        CHECK(do_handshake_ex(s2,c2,&cvr,&svr)==0, "TLS fails on non-critical invalid AIC with flags");
+        CHECK(cvr == X509_V_ERR_AIC_EXTENSION_INVALID, "non-critical invalid AIC TLS result");
+        SSL_CTX_free(s2); SSL_CTX_free(c2); X509_free(bc); EVP_PKEY_free(bk);
+    }
+
     X509_free(cert); EVP_PKEY_free(key);
     printf("%s: %d failure(s)\n", failures==0?"PASS":"FAIL", failures);
     return failures==0?0:1;
