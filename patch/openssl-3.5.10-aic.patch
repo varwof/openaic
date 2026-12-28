@@ -3373,6 +3373,61 @@ index 4e9f817..afa0bb5 100644
  #endif /* OPENSSL_OBJ_MAC_H */
  
  #ifndef OPENSSL_NO_DEPRECATED_3_0
+diff --git a/include/openssl/ssl.h.in b/include/openssl/ssl.h.in
+index 90be33c..a4b6298 100644
+--- a/include/openssl/ssl.h.in
++++ b/include/openssl/ssl.h.in
+@@ -1871,6 +1871,9 @@ __owur int SSL_set1_param(SSL *ssl, X509_VERIFY_PARAM *vpm);
+ __owur X509_VERIFY_PARAM *SSL_CTX_get0_param(SSL_CTX *ctx);
+ __owur X509_VERIFY_PARAM *SSL_get0_param(SSL *ssl);
+ 
++int SSL_CTX_set_aic_verify(SSL_CTX *ctx, unsigned int flags);
++int SSL_set_aic_verify(SSL *ssl, unsigned int flags);
++
+ #ifndef OPENSSL_NO_SRP
+ #ifndef OPENSSL_NO_DEPRECATED_3_0
+ OSSL_DEPRECATEDIN_3_0 int SSL_CTX_set_srp_username(SSL_CTX *ctx, char *name);
+@@ -2441,7 +2444,6 @@ __owur int SSL_get_conn_close_info(SSL *ssl,
+ #define SSL_VALUE_STREAM_WRITE_BUF_SIZE 7
+ #define SSL_VALUE_STREAM_WRITE_BUF_USED 8
+ #define SSL_VALUE_STREAM_WRITE_BUF_AVAIL 9
+-#define SSL_VALUE_QUIC_MAX_PENDING_CONNS 16
+ 
+ #define SSL_VALUE_EVENT_HANDLING_MODE_INHERIT 0
+ #define SSL_VALUE_EVENT_HANDLING_MODE_IMPLICIT 1
+@@ -2689,18 +2691,8 @@ const CTLOG_STORE *SSL_CTX_get0_ctlog_store(const SSL_CTX *ctx);
+ #define SSL_SECOP_OTHER_SIGALG (5 << 16)
+ #define SSL_SECOP_OTHER_CERT (6 << 16)
+ 
+-/*
+- * Unused values - these do nothing and are never set.
+- * They are retained because of API. They should
+- * be removed next major
+- */
++/* Indicated operation refers to peer key or certificate */
+ #define SSL_SECOP_PEER 0x1000
+-/* Peer EE key in certificate */
+-#define SSL_SECOP_PEER_EE_KEY (SSL_SECOP_EE_KEY | SSL_SECOP_PEER)
+-/* Peer CA key in certificate */
+-#define SSL_SECOP_PEER_CA_KEY (SSL_SECOP_CA_KEY | SSL_SECOP_PEER)
+-/* Peer CA digest algorithm in certificate */
+-#define SSL_SECOP_PEER_CA_MD (SSL_SECOP_CA_MD | SSL_SECOP_PEER)
+ 
+ /* Values for "op" parameter in security callback */
+ 
+@@ -2739,6 +2731,12 @@ const CTLOG_STORE *SSL_CTX_get0_ctlog_store(const SSL_CTX *ctx);
+ #define SSL_SECOP_CA_KEY (17 | SSL_SECOP_OTHER_CERT)
+ /* CA digest algorithm in certificate */
+ #define SSL_SECOP_CA_MD (18 | SSL_SECOP_OTHER_CERT)
++/* Peer EE key in certificate */
++#define SSL_SECOP_PEER_EE_KEY (SSL_SECOP_EE_KEY | SSL_SECOP_PEER)
++/* Peer CA key in certificate */
++#define SSL_SECOP_PEER_CA_KEY (SSL_SECOP_CA_KEY | SSL_SECOP_PEER)
++/* Peer CA digest algorithm in certificate */
++#define SSL_SECOP_PEER_CA_MD (SSL_SECOP_CA_MD | SSL_SECOP_PEER)
+ 
+ void SSL_set_security_level(SSL *s, int level);
+ __owur int SSL_get_security_level(const SSL *s);
 diff --git a/include/openssl/x509_vfy.h.in b/include/openssl/x509_vfy.h.in
 index ce9d7bb..a862592 100644
 --- a/include/openssl/x509_vfy.h.in
@@ -3393,6 +3448,163 @@ index ce9d7bb..a862592 100644
  /* Certificate verify flags */
  #ifndef OPENSSL_NO_DEPRECATED_1_1_0
  #define X509_V_FLAG_CB_ISSUER_CHECK 0x0 /* Deprecated */
+diff --git a/ssl/ssl_lib.c b/ssl/ssl_lib.c
+index 618dda1..e96827e 100644
+--- a/ssl/ssl_lib.c
++++ b/ssl/ssl_lib.c
+@@ -15,6 +15,7 @@
+ 
+ #include <openssl/objects.h>
+ #include <openssl/x509v3.h>
++#include <openssl/aic.h>
+ #include <openssl/rand.h>
+ #include <openssl/ocsp.h>
+ #include <openssl/dh.h>
+@@ -1408,6 +1409,22 @@ X509_VERIFY_PARAM *SSL_get0_param(SSL *ssl)
+     return sc->param;
+ }
+ 
++int SSL_CTX_set_aic_verify(SSL_CTX *ctx, unsigned int flags)
++{
++    if (ctx == NULL)
++        return 0;
++    return X509_VERIFY_PARAM_set_aic_flags(SSL_CTX_get0_param(ctx), flags);
++}
++
++int SSL_set_aic_verify(SSL *ssl, unsigned int flags)
++{
++    X509_VERIFY_PARAM *param = SSL_get0_param(ssl);
++
++    if (param == NULL)
++        return 0;
++    return X509_VERIFY_PARAM_set_aic_flags(param, flags);
++}
++
+ void SSL_certs_clear(SSL *s)
+ {
+     SSL_CONNECTION *sc = SSL_CONNECTION_FROM_SSL(s);
+@@ -2029,15 +2046,6 @@ int SSL_copy_session_id(SSL *t, const SSL *f)
+     if (tsc == NULL || fsc == NULL)
+         return 0;
+ 
+-    /*
+-     * |t| keeps its own SSL_CTX, whose provider sigalgs index the CERT's
+-     * pkeys, so it cannot share a CERT sized for a different set of them.
+-     */
+-    if (tsc->ssl_pkey_num != fsc->cert->ssl_pkey_num) {
+-        ERR_raise(ERR_LIB_SSL, ERR_R_PASSED_INVALID_ARGUMENT);
+-        return 0;
+-    }
+-
+     /* Do we need to do SSL locking? */
+     if (!SSL_set_session(t, SSL_get_session(f))) {
+         return 0;
+@@ -5235,31 +5243,6 @@ SSL *SSL_dup(SSL *s)
+         || !dup_ca_names(&retsc->client_ca_names, sc->client_ca_names))
+         goto err;
+ 
+-    if (sc->server_cert_type != NULL) {
+-        OPENSSL_free(retsc->server_cert_type);
+-        retsc->server_cert_type = OPENSSL_memdup(sc->server_cert_type,
+-            sc->server_cert_type_len);
+-        if (retsc->server_cert_type == NULL)
+-            goto err;
+-        retsc->server_cert_type_len = sc->server_cert_type_len;
+-    }
+-
+-    if (sc->client_cert_type != NULL) {
+-        OPENSSL_free(retsc->client_cert_type);
+-        retsc->client_cert_type = OPENSSL_memdup(sc->client_cert_type,
+-            sc->client_cert_type_len);
+-        if (retsc->client_cert_type == NULL)
+-            goto err;
+-        retsc->client_cert_type_len = sc->client_cert_type_len;
+-    }
+-
+-#ifndef OPENSSL_NO_CT
+-    retsc->ct_validation_callback = sc->ct_validation_callback;
+-    retsc->ct_validation_callback_arg = sc->ct_validation_callback_arg;
+-#endif
+-
+-    retsc->ext.status_type = sc->ext.status_type;
+-
+     return ret;
+ 
+ err:
+@@ -5494,7 +5477,6 @@ SSL_CTX *SSL_get_SSL_CTX(const SSL *ssl)
+ SSL_CTX *SSL_set_SSL_CTX(SSL *ssl, SSL_CTX *ctx)
+ {
+     CERT *new_cert;
+-    uint32_t *new_valid_flags = NULL;
+     SSL_CONNECTION *sc = SSL_CONNECTION_FROM_SSL_ONLY(ssl);
+ 
+     /* TODO(QUIC FUTURE): Add support for QUIC */
+@@ -5519,34 +5501,6 @@ SSL_CTX *SSL_set_SSL_CTX(SSL *ssl, SSL_CTX *ctx)
+      */
+     if (!ossl_assert(sc->sid_ctx_length <= sizeof(sc->sid_ctx)))
+         goto err;
+-
+-    /*
+-     * |valid_flags| is sized from the number of signature algorithm slots of
+-     * the SSL_CTX the connection was created from, so it must be resized for
+-     * the replacement context.
+-     *
+-     * The built-in slots are indexed by the fixed SSL_PKEY_* constants and so
+-     * mean the same thing in either context. They are preserved because they
+-     * may already hold peer signature algorithm state which does not depend
+-     * on the SSL_CTX. A provider slot index is instead a position in one
+-     * context's provider list, so the same index denotes a different
+-     * algorithm here and the old value cannot be carried over. They are reset
+-     * rather than recomputed: recomputing them means recomputing the shared
+-     * signature algorithms against the replacement context, which would let
+-     * its preferences take effect on an established connection.
+-     */
+-    if (sc->s3.tmp.valid_flags != NULL) {
+-        /* Should never happen: ssl_cert_new() enforces this */
+-        if (!ossl_assert(new_cert->ssl_pkey_num >= SSL_PKEY_NUM))
+-            goto err;
+-        new_valid_flags = OPENSSL_zalloc(new_cert->ssl_pkey_num
+-            * sizeof(*new_valid_flags));
+-        if (new_valid_flags == NULL)
+-            goto err;
+-        memcpy(new_valid_flags, sc->s3.tmp.valid_flags,
+-            SSL_PKEY_NUM * sizeof(*new_valid_flags));
+-    }
+-
+     if (!SSL_CTX_up_ref(ctx))
+         goto err;
+ 
+@@ -5563,18 +5517,12 @@ SSL_CTX *SSL_set_SSL_CTX(SSL *ssl, SSL_CTX *ctx)
+ 
+     ssl_cert_free(sc->cert);
+     sc->cert = new_cert;
+-    sc->ssl_pkey_num = new_cert->ssl_pkey_num;
+-    if (new_valid_flags != NULL) {
+-        OPENSSL_free(sc->s3.tmp.valid_flags);
+-        sc->s3.tmp.valid_flags = new_valid_flags;
+-    }
+     SSL_CTX_free(ssl->ctx); /* decrement reference count */
+     ssl->ctx = ctx;
+ 
+     return ssl->ctx;
+ 
+ err:
+-    OPENSSL_free(new_valid_flags);
+     ssl_cert_free(new_cert);
+     return NULL;
+ }
+@@ -7049,10 +6997,8 @@ static int nss_keylog_int(const char *prefix,
+      */
+     prefix_len = strlen(prefix);
+     out_len = prefix_len + (2 * parameter_1_len) + (2 * parameter_2_len) + 3;
+-    if ((out = cursor = OPENSSL_malloc(out_len)) == NULL) {
+-        SSLfatal(sc, SSL_AD_INTERNAL_ERROR, ERR_R_CRYPTO_LIB);
++    if ((out = cursor = OPENSSL_malloc(out_len)) == NULL)
+         return 0;
+-    }
+ 
+     memcpy(cursor, prefix, prefix_len);
+     cursor += prefix_len;
 diff --git a/ssl/statem/statem_lib.c b/ssl/statem/statem_lib.c
 index c690087..eab1b6c 100644
 --- a/ssl/statem/statem_lib.c
@@ -3479,3 +3691,13 @@ index ceb4948..b7aeafc 100644
 +AIC_verify_chain_ctx                    6112	3_5_0	EXIST::FUNCTION:
 +AIC_cert_has_composite_spki             6113	3_5_0	EXIST::FUNCTION:
 +AIC_check_composite_sig_alg_match       6114	3_5_0	EXIST::FUNCTION:
+diff --git a/util/libssl.num b/util/libssl.num
+index dabf3b0..89e6e6a 100644
+--- a/util/libssl.num
++++ b/util/libssl.num
+@@ -606,3 +606,5 @@ SSL_CTX_set_domain_flags                606	3_5_0	EXIST::FUNCTION:
+ SSL_CTX_get_domain_flags                607	3_5_0	EXIST::FUNCTION:
+ SSL_get_domain_flags                    608	3_5_0	EXIST::FUNCTION:
+ SSL_CTX_set_new_pending_conn_cb         609	3_5_0	EXIST::FUNCTION:
++SSL_CTX_set_aic_verify                  610	3_5_0	EXIST::FUNCTION:
++SSL_set_aic_verify                      611	3_5_0	EXIST::FUNCTION:
