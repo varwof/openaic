@@ -154,8 +154,17 @@ gen-patch:
 	@echo ">> wrote $(PATCH_FILE)"
 	@echo "   verify: git apply --check $(CURDIR)/$(PATCH_FILE)  # against pristine v3.5.10"
 
+.PHONY: test-tls
+test-tls: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
+	@mkdir -p build
+	@$(CC) -o build/aic_tls_test test/aic_tls_test.c 		-Isrc -I$(PATCH_DIR)/include \
+		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
+		-lssl -lcrypto -Wall -Wextra -O2
+	@./build/aic_tls_test
+	@echo ">> AIC TLS tests OK"
+
 .PHONY: test-all
-test-all: test-clc test-aic test-verify-jwt
+test-all: test-clc test-aic test-tls test-verify-jwt
 	@echo ">> all public openaic tests OK"
 
 .PHONY: clean
