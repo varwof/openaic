@@ -25,6 +25,16 @@ static X509 *load_cert(const char *path) {
     return x;
 }
 
+static X509 *g_principal = NULL;
+static int g_principal_calls = 0;
+static X509 *test_principal_cb(X509_STORE_CTX *ctx, const AIC_PRINCIPALUID *uid, void *arg)
+{
+    (void)ctx; (void)uid; (void)arg;
+    g_principal_calls++;
+    return g_principal;
+}
+
+
 int main(int argc, char **argv) {
     const char *vd = (argc > 1) ? argv[1] : "test/vectors/out";
     char path[1024];
@@ -114,6 +124,68 @@ int main(int argc, char **argv) {
         sk_X509_free(untrusted);
     }
 
+    /* principal callback path */
+    {
+        X509_STORE *store = X509_STORE_new();
+        X509_STORE_CTX *ctx = X509_STORE_CTX_new();
+        STACK_OF(X509) *empty = sk_X509_new_null();
+        g_principal = user;
+        g_principal_calls = 0;
+        CHECK(X509_STORE_add_cert(store, agent) == 1, "trust aic-good for cb test");
+        CHECK(X509_STORE_set_aic_principal_cb(store, test_principal_cb, NULL) == 1, "set principal cb");
+        CHECK(X509_STORE_CTX_init(ctx, store, agent, empty) == 1, "init cb test");
+        X509_VERIFY_PARAM_set_aic_flags(X509_STORE_CTX_get0_param(ctx), AIC_VERIFY_DEFAULT);
+        CHECK(X509_verify_cert(ctx) == 1, "chain verify uses principal callback");
+        CHECK(g_principal_calls > 0, "principal callback invoked");
+        X509_STORE_CTX_free(ctx);
+        X509_STORE_free(store);
+        sk_X509_free(empty);
+        g_principal = NULL;
+    }
+
+    /* replay via store */
+    {
+        X509_STORE *store = X509_STORE_new();
+        AIC_REPLAY_CTX *replay = AIC_replay_new();
+        STACK_OF(X509) *untrusted = sk_X509_new_null();
+        sk_X509_push(untrusted, user);
+        CHECK(X509_STORE_add_cert(store, agent) == 1, "trust aic-good for replay");
+        CHECK(X509_STORE_set_aic_replay(store, replay) == 1, "set replay on store");
+        X509_STORE_CTX *ctx = X509_STORE_CTX_new();
+        CHECK(X509_STORE_CTX_init(ctx, store, agent, untrusted) == 1, "init replay #1");
+        X509_VERIFY_PARAM_set_aic_flags(X509_STORE_CTX_get0_param(ctx), AIC_VERIFY_DEFAULT | AIC_VERIFY_REPLAY);
+        CHECK(X509_verify_cert(ctx) == 1, "first verify passes with replay cache");
+        X509_STORE_CTX_free(ctx);
+        ctx = X509_STORE_CTX_new();
+        CHECK(X509_STORE_CTX_init(ctx, store, agent, untrusted) == 1, "init replay #2");
+        X509_VERIFY_PARAM_set_aic_flags(X509_STORE_CTX_get0_param(ctx), AIC_VERIFY_DEFAULT | AIC_VERIFY_REPLAY);
+        CHECK(X509_verify_cert(ctx) == 0, "second verify fails on replay");
+        CHECK(X509_STORE_CTX_get_error(ctx) == X509_V_ERR_AIC_REPLAY, "replay gives AIC_REPLAY");
+        X509_STORE_CTX_free(ctx);
+        X509_STORE_free(store);
+        AIC_replay_free(replay);
+        sk_X509_free(untrusted);
+    }
+
+    /* IGNORE_CRITICAL must not bypass AIC verification failure */
+    {
+        X509_STORE *store = X509_STORE_new();
+        X509_STORE_CTX *ctx = X509_STORE_CTX_new();
+        STACK_OF(X509) *untrusted = sk_X509_new_null();
+        sk_X509_push(untrusted, user);
+        CHECK(X509_STORE_add_cert(store, tampered) == 1, "trust tampered for ignore-critical");
+        CHECK(X509_STORE_CTX_init(ctx, store, tampered, untrusted) == 1, "init ignore-critical");
+        X509_VERIFY_PARAM_set_aic_flags(X509_STORE_CTX_get0_param(ctx), AIC_VERIFY_DEFAULT);
+        X509_VERIFY_PARAM_set_flags(X509_STORE_CTX_get0_param(ctx), X509_V_FLAG_IGNORE_CRITICAL);
+        CHECK(X509_verify_cert(ctx) == 0, "IGNORE_CRITICAL does not bypass AIC failure");
+        CHECK(X509_STORE_CTX_get_error(ctx) == X509_V_ERR_AIC_DELEGATION_SIGNATURE_INVALID,
+              "IGNORE_CRITICAL still reports AIC error");
+        X509_STORE_CTX_free(ctx);
+        X509_STORE_free(store);
+        sk_X509_free(untrusted);
+    }
+
+    /* store setter API */
     {
         X509_STORE *store = X509_STORE_new();
         AIC_REPLAY_CTX *replay = AIC_replay_new();
