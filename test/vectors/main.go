@@ -226,7 +226,7 @@ func main() {
 		return cfg, da
 	}
 
-	buildCertWithAIC := func(cfg pki.AIC, da *pki.DelegationAuthorization, corruptSig bool, key *ecdsa.PrivateKey, daVersion int) (*x509.Certificate, []byte) {
+	buildCertWithAICEx := func(cfg pki.AIC, da *pki.DelegationAuthorization, corruptSig bool, key *ecdsa.PrivateKey, daVersion int, critical bool) (*x509.Certificate, []byte) {
 		var agentSPKI []byte
 		if daVersion == pki.DAVersion2 {
 			// DA v2 binds the delegation to the certified agent key's SPKI.
@@ -260,11 +260,14 @@ func main() {
 			fatal(err)
 		}
 		cert, err := selfSigned(key, "agent-7", "acme",
-			[]pkix.Extension{{Id: pki.OIDAIC, Critical: false, Value: aicDER}})
+			[]pkix.Extension{{Id: pki.OIDAIC, Critical: critical, Value: aicDER}})
 		if err != nil {
 			fatal(err)
 		}
 		return cert, aicDER
+	}
+	buildCertWithAIC := func(cfg pki.AIC, da *pki.DelegationAuthorization, corruptSig bool, key *ecdsa.PrivateKey, daVersion int) (*x509.Certificate, []byte) {
+		return buildCertWithAICEx(cfg, da, corruptSig, key, daVersion, false)
 	}
 
 	cfgGood, daGood := mkAIC()
@@ -353,6 +356,18 @@ func main() {
 		fatal(err)
 	}
 	if err := writePEM(filepath.Join(*outDir, "aic-v2-swap.pem"), "CERTIFICATE", certSwap.Raw); err != nil {
+		fatal(err)
+	}
+
+	// critical AIC (verification path must accept valid critical AIC).
+	cfgCrit, daCrit := mkAIC()
+	certCrit, _ := buildCertWithAICEx(cfgCrit, daCrit, false, agentKey, pki.DAVersion1, true)
+	if err := writePEM(filepath.Join(*outDir, "aic-critical-good.pem"), "CERTIFICATE", certCrit.Raw); err != nil {
+		fatal(err)
+	}
+	cfgCritBad, daCritBad := mkAIC()
+	certCritBad, _ := buildCertWithAICEx(cfgCritBad, daCritBad, true, agentKey, pki.DAVersion1, true)
+	if err := writePEM(filepath.Join(*outDir, "aic-critical-tampered.pem"), "CERTIFICATE", certCritBad.Raw); err != nil {
 		fatal(err)
 	}
 
