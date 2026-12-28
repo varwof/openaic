@@ -275,6 +275,13 @@ func main() {
 	if err := writePEM(filepath.Join(*outDir, "aic-good.pem"), "CERTIFICATE", certGood.Raw); err != nil {
 		fatal(err)
 	}
+	agentKeyDER, err := x509.MarshalPKCS8PrivateKey(agentKey)
+	if err != nil {
+		fatal(err)
+	}
+	if err := writePEM(filepath.Join(*outDir, "aic-good-key.pem"), "PRIVATE KEY", agentKeyDER); err != nil {
+		fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(*outDir, "aic.der"), aicDER, 0o600); err != nil {
 		fatal(err)
 	}
