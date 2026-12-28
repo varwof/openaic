@@ -234,6 +234,38 @@ int main(int argc,char**argv){
         g_cb_cert=NULL; g_cb_calls=0;
     }
 
+    /* mTLS: client presents valid AIC cert */
+    {
+        char p1[1024],p2[1024],p3[1024];
+        snprintf(p1,sizeof(p1),"%s/aic-good.pem",vd);
+        snprintf(p2,sizeof(p2),"%s/aic-good-key.pem",vd);
+        snprintf(p3,sizeof(p3),"%s/user-principal.pem",vd);
+        X509 *ac=load_cert(p1); EVP_PKEY *ak=load_key(p2); X509 *pu=load_cert(p3);
+        X509 *sc=NULL; EVP_PKEY *sk=NULL;
+        CHECK(ac&&ak&&pu && make_cert(&sc,&sk)==1, "load AIC mTLS certs");
+        if (ac&&ak&&pu&&sc&&sk) {
+            SSL_CTX *s2=SSL_CTX_new(TLS_server_method());
+            SSL_CTX *c2=SSL_CTX_new(TLS_client_method());
+            CHECK(SSL_CTX_use_certificate(s2,sc)==1, "mTLS server cert");
+            CHECK(SSL_CTX_use_PrivateKey(s2,sk)==1, "mTLS server key");
+            X509_STORE_add_cert(SSL_CTX_get_cert_store(s2), ac);
+            SSL_CTX_set_verify(s2, SSL_VERIFY_PEER|SSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+            g_cb_calls=0; g_cb_cert=pu;
+            X509_STORE_set_aic_principal_cb(SSL_CTX_get_cert_store(s2), principal_cb, NULL);
+            SSL_CTX_set_aic_verify(s2, AIC_VERIFY_DEFAULT);
+            SSL_CTX_use_certificate(c2,ac); SSL_CTX_use_PrivateKey(c2,ak);
+            X509_STORE_add_cert(SSL_CTX_get_cert_store(c2), sc);
+            SSL_CTX_set_verify(c2, SSL_VERIFY_PEER, NULL);
+            X509_VERIFY_PARAM_set1_host(SSL_CTX_get0_param(c2), "localhost", 0);
+            long cvr2=-1,svr2=-1;
+            CHECK(do_handshake_ex(s2,c2,&cvr2,&svr2)==1, "mTLS succeeds with valid AIC client cert");
+            CHECK(g_cb_calls>0, "principal callback used for mTLS AIC client");
+            SSL_CTX_free(s2); SSL_CTX_free(c2);
+        }
+        X509_free(ac); EVP_PKEY_free(ak); X509_free(pu); X509_free(sc); EVP_PKEY_free(sk);
+        g_cb_cert=NULL; g_cb_calls=0;
+    }
+
     /* session resumption smoke (behavior unchanged) */
     {
         X509 *cert=NULL; EVP_PKEY *key=NULL;
