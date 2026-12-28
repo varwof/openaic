@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <openssl/ssl.h>
 #include <openssl/err.h>
@@ -33,6 +34,33 @@ static int make_cert(X509 **cert, EVP_PKEY **pkey){
     *cert=x; *pkey=pk; ok=1; pk=NULL; x=NULL;
 end:
     EVP_PKEY_CTX_free(kctx); EVP_PKEY_free(pk); X509_free(x); return ok;
+}
+
+static unsigned char *load_der(const char *path, long *len){
+    FILE *f=fopen(path,"rb"); unsigned char *buf=NULL; if(!f) return NULL;
+    fseek(f,0,SEEK_END); *len=ftell(f); fseek(f,0,SEEK_SET);
+    buf=malloc((size_t)*len); if(buf) { if (fread(buf,1,(size_t)*len,f) != (size_t)*len) { free(buf); buf=NULL; } } fclose(f); return buf;
+}
+
+static int make_cert_with_aic_der(X509 **cert, EVP_PKEY **pkey, int critical, const unsigned char *der, int derlen){
+    EVP_PKEY_CTX *kctx = EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, NULL);
+    EVP_PKEY *pk=NULL; X509 *x=NULL; X509_EXTENSION *ext=NULL; ASN1_OCTET_STRING *os=NULL; int ok=0;
+    if(!kctx) return 0;
+    if(EVP_PKEY_keygen_init(kctx)<=0) goto end;
+    if(EVP_PKEY_CTX_set_rsa_keygen_bits(kctx,2048)<=0) goto end;
+    if(EVP_PKEY_keygen(kctx,&pk)<=0) goto end;
+    x=X509_new();
+    ASN1_INTEGER_set(X509_get_serialNumber(x),3);
+    X509_gmtime_adj(X509_get_notBefore(x),0); X509_gmtime_adj(X509_get_notAfter(x),3600);
+    X509_set_pubkey(x,pk);
+    { X509_NAME *n=X509_get_subject_name(x); X509_NAME_add_entry_by_txt(n,"CN",MBSTRING_ASC,(unsigned char*)"aic-real",-1,-1,0); X509_set_issuer_name(x,n);} 
+    os=ASN1_OCTET_STRING_new(); ASN1_OCTET_STRING_set(os,der,derlen);
+    ext=X509_EXTENSION_create_by_NID(NULL,NID_AIC,critical,os);
+    X509_add_ext(x,ext,-1);
+    X509_sign(x,pk,EVP_sha256());
+    *cert=x; *pkey=pk; ok=1; pk=NULL; x=NULL;
+end:
+    ASN1_OCTET_STRING_free(os); X509_EXTENSION_free(ext); X509_free(x); EVP_PKEY_free(pk); EVP_PKEY_CTX_free(kctx); return ok;
 }
 
 static int make_cert_with_bad_aic(X509 **cert, EVP_PKEY **pkey, int critical){
@@ -74,7 +102,8 @@ static int do_handshake_ex(SSL_CTX *sctx, SSL_CTX *cctx, long *c_verify, long *s
     SSL_free(ss); SSL_free(cs); return rc;
 }
 
-int main(void){
+int main(int argc,char**argv){
+    const char *vd = argc>1?argv[1]:"test/vectors/out";
     X509 *cert=NULL; EVP_PKEY *key=NULL;
     long cvr=-1, svr=-1;
     CHECK(make_cert(&cert,&key)==1, "make self-signed cert");
@@ -135,6 +164,28 @@ int main(void){
     }
 
     X509_free(cert); EVP_PKEY_free(key);
+    /* critical AIC with real DER but unverifiable principal => TLS fails */
+    {
+        char p[1024]; long dlen=0; unsigned char *der; X509 *bc=NULL; EVP_PKEY *bk=NULL;
+        snprintf(p,sizeof(p),"%s/aic.der",vd);
+        der=load_der(p,&dlen);
+        CHECK(der!=NULL && dlen>0, "load aic.der");
+        if (der) {
+            CHECK(make_cert_with_aic_der(&bc,&bk,1,der,(int)dlen)==1, "make critical AIC cert from DER");
+            SSL_CTX *s2=SSL_CTX_new(TLS_server_method());
+            SSL_CTX *c2=SSL_CTX_new(TLS_client_method());
+            SSL_CTX_use_certificate(s2,bc); SSL_CTX_use_PrivateKey(s2,bk); SSL_CTX_check_private_key(s2);
+            SSL_CTX_set_verify(s2, SSL_VERIFY_NONE, NULL);
+            X509_STORE_add_cert(SSL_CTX_get_cert_store(c2), bc);
+            SSL_CTX_set_verify(c2, SSL_VERIFY_PEER, NULL);
+            CHECK(do_handshake_ex(s2,c2,&cvr,&svr)==0, "TLS fails on critical unverifiable AIC");
+            CHECK(cvr == X509_V_ERR_AIC_PRINCIPAL_NOT_FOUND || cvr == X509_V_ERR_AIC_DELEGATION_SIGNATURE_INVALID,
+                  "critical unverifiable AIC verify result");
+            SSL_CTX_free(s2); SSL_CTX_free(c2); X509_free(bc); EVP_PKEY_free(bk);
+        }
+        free(der);
+    }
+
     printf("%s: %d failure(s)\n", failures==0?"PASS":"FAIL", failures);
     return failures==0?0:1;
 }

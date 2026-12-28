@@ -160,7 +160,7 @@ test-tls: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
 	@$(CC) -o build/aic_tls_test test/aic_tls_test.c 		-Isrc -I$(PATCH_DIR)/include \
 		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
 		-lssl -lcrypto -Wall -Wextra -O2
-	@./build/aic_tls_test
+	@./build/aic_tls_test test/vectors/out
 	@echo ">> AIC TLS tests OK"
 
 .PHONY: test-all
