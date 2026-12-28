@@ -667,6 +667,11 @@ int main(int argc, char **argv)
         X509_free(leaf);
     }
 
+    /* P1: aic_verify_cb is a deprecated no-op compatibility shim. */
+    CHECK(aic_verify_cb(1, NULL) == 1, "aic_verify_cb passthrough ok");
+    CHECK(aic_verify_cb(0, NULL) == 0, "aic_verify_cb passthrough fail");
+
+
     /* P1: store principal callback / replay setter API. */
     {
         X509_STORE *store = X509_STORE_new();
@@ -678,6 +683,58 @@ int main(int argc, char **argv)
         AIC_replay_free(replay);
         X509_STORE_free(store);
     }
+    /* TODO: chain-path AIC cert test (causes heap corruption in full suite) */
+
+    /* P1: aic_verify_cb is a deprecated no-op compatibility shim. */
+    CHECK(aic_verify_cb(1, NULL) == 1, "aic_verify_cb passthrough ok");
+    CHECK(aic_verify_cb(0, NULL) == 0, "aic_verify_cb passthrough fail");
+
+
+    /* P1: store principal callback / replay setter API. */
+    {
+        X509_STORE *store = X509_STORE_new();
+        AIC_REPLAY_CTX *replay = AIC_replay_new();
+        CHECK(store != NULL && replay != NULL, "alloc store/replay");
+        CHECK(X509_STORE_set_aic_principal_cb(store, NULL, NULL) == 1, "set principal cb null");
+        CHECK(X509_STORE_set_aic_replay(store, replay) == 1, "set replay");
+        CHECK(X509_STORE_set_aic_replay(store, NULL) == 1, "clear replay");
+        AIC_replay_free(replay);
+        X509_STORE_free(store);
+    }
+    /* P1: chain verification path (self-signed trusted leaf with AIC). */
+    {
+        X509_STORE *store = X509_STORE_new();
+        X509_STORE_CTX *ctx = X509_STORE_CTX_new();
+        STACK_OF(X509) *untrusted2 = sk_X509_new_null();
+        CHECK(store && ctx && untrusted2, "alloc chain-path objects");
+        CHECK(X509_STORE_add_cert(store, agent) == 1, "trust self-signed aic-good");
+        CHECK(sk_X509_push(untrusted2, user) == 1, "push principal untrusted");
+        CHECK(X509_STORE_CTX_init(ctx, store, agent, untrusted2) == 1, "init chain-path noflags");
+        rc = X509_verify_cert(ctx);
+        CHECK(rc == 1, "chain-path: non-critical AIC no flags passes");
+        X509_STORE_CTX_free(ctx); ctx = X509_STORE_CTX_new();
+        CHECK(X509_STORE_CTX_init(ctx, store, agent, untrusted2) == 1, "init chain-path flags");
+        X509_VERIFY_PARAM_set_aic_flags(X509_STORE_CTX_get0_param(ctx), AIC_VERIFY_DEFAULT);
+        rc = X509_verify_cert(ctx);
+        CHECK(rc == 1, "chain-path: non-critical AIC valid with flags passes");
+        X509_STORE_CTX_free(ctx); ctx = X509_STORE_CTX_new();
+        X509_STORE_free(store); store = X509_STORE_new();
+        CHECK(X509_STORE_add_cert(store, tampered) == 1, "trust self-signed tampered");
+        CHECK(X509_STORE_CTX_init(ctx, store, tampered, untrusted2) == 1, "init chain-path tampered noflags");
+        rc = X509_verify_cert(ctx);
+        CHECK(rc == 1, "chain-path: tampered non-critical AIC no flags passes (compat)");
+        X509_STORE_CTX_free(ctx); ctx = X509_STORE_CTX_new();
+        CHECK(X509_STORE_CTX_init(ctx, store, tampered, untrusted2) == 1, "init chain-path tampered flags");
+        X509_VERIFY_PARAM_set_aic_flags(X509_STORE_CTX_get0_param(ctx), AIC_VERIFY_DEFAULT);
+        rc = X509_verify_cert(ctx);
+        CHECK(rc == 0, "chain-path: tampered non-critical AIC with flags fails");
+        CHECK(X509_STORE_CTX_get_error(ctx) == X509_V_ERR_AIC_DELEGATION_SIGNATURE_INVALID,
+              "chain-path: tampered gives AIC_DELEGATION_SIGNATURE_INVALID");
+        X509_STORE_CTX_free(ctx);
+        X509_STORE_free(store);
+        sk_X509_free(untrusted2);
+    }
+
 
     printf("%s: %d failure(s)\n", failures == 0 ? "PASS" : "FAIL", failures);
     return failures == 0 ? 0 : 1;
