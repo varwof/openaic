@@ -33,8 +33,11 @@ The work is split into three layers:
    DA signature (ECDSA / RSA-PKCS1 / RSA-PSS / Ed25519 / ML-DSA-44/65/87 /
    Composite ML-DSA, dispatched by the signature-algorithm OID), cross-checks
    `principalUid.keyHash` against `SHA-256(SPKI)` of the user certificate, and
-   optionally rejects replayed nonces. **Off by default** — stock OpenSSL
-   verification behaviour is unchanged.
+   optionally rejects replayed nonces. AIC verification is integrated into
+   `X509_verify_cert()` / TLS certificate chain verification: critical AIC
+   extensions are verified automatically, non-critical AIC is verified when AIC
+   flags are configured, and certificates without AIC keep stock behavior
+   unless `AIC_VERIFY_REQUIRE` is set.
 3. **Helper layer `libopenaic`** (outside the patch, vendored
    [cJSON](https://github.com/DaveGamble/cJSON), MIT): JSON parsing/validation
    of `parameters` (e.g. the `max-concurrent` constraint `{"max":N}`),
@@ -119,8 +122,22 @@ make fetch        # download & sha256-verify the openssl-3.5.10 tarball
 make build        # unpack → copy surgery tree → Configure → make (serial)
 make test         # full OpenSSL test suite + openaic tests
 make test-aic     # rebuild Go vectors + run AIC extension tests
+make test-tls     # TLS handshake smoke test (AIC verify result)
 make gen-patch    # regenerate patch/openssl-3.5.10-aic.patch from the surgery tree
 ```
+
+## SDK install (preview)
+
+```sh
+make build
+make install-sdk DESTDIR=/tmp/openaic-sdk OPENAIC_LIBSUBDIR=lib64
+# or set INSTALL_PREFIX before building/installing as needed
+```
+
+This installs the patched OpenSSL headers/libs, `include/openssl/aic.h`, the
+`openaic` C headers, SDK libraries, `openaic-tool`, and a pkg-config file.
+Use the installed pkg-config/CMake paths; do not mix this OpenSSL build with a
+system OpenSSL in the same process.
 
 Notes:
 
