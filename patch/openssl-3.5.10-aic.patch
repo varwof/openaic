@@ -1814,7 +1814,7 @@ index a05213e..b9902f8 100644
  /* Number of standard extensions */
 diff --git a/crypto/x509/v3_aic.c b/crypto/x509/v3_aic.c
 new file mode 100644
-index 0000000..f157b74
+index 0000000..8e9614c
 --- /dev/null
 +++ b/crypto/x509/v3_aic.c
 @@ -0,0 +1,997 @@
@@ -2663,7 +2663,7 @@ index 0000000..f157b74
 +    {
 +        long v = aic->version == NULL ? 1 : ASN1_INTEGER_get(aic->version);
 +        char num[16];
-+        snprintf(num, sizeof(num), "%ld", v);
++        BIO_snprintf(num, sizeof(num), "%ld", v);
 +        if (!X509V3_add_value("version", num, &extlist))
 +            return NULL;
 +    }

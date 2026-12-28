@@ -843,7 +843,7 @@ STACK_OF(CONF_VALUE) *i2v_AIC(const X509V3_EXT_METHOD *method, void *ext,
     {
         long v = aic->version == NULL ? 1 : ASN1_INTEGER_get(aic->version);
         char num[16];
-        snprintf(num, sizeof(num), "%ld", v);
+        BIO_snprintf(num, sizeof(num), "%ld", v);
         if (!X509V3_add_value("version", num, &extlist))
             return NULL;
     }
