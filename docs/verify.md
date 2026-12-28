@@ -122,6 +122,13 @@ AIC_VERIFY_OPTS opts = { .flags = AIC_VERIFY_DEFAULT };
 int rc = AIC_verify_cert(agent_cert, untrusted, &opts);
 ```
 
+## Principal lookup
+
+`AIC_verify_cert()` searches the `untrusted` stack for a principal certificate
+matching `principalUid.keyHash`. In chain/TLS verification, the store may also
+provide `X509_STORE_set_aic_principal_cb()` to resolve principals by key hash.
+Callbacks must return trusted principal certificates.
+
 ## Nonce anti-replay
 
 The spec requires a 32-byte random nonce to prevent DA replay. Threat model:
