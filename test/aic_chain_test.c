@@ -103,6 +103,40 @@ int main(int argc, char **argv) {
         sk_X509_free(untrusted);
     }
 
+    /* missing principal */
+    {
+        X509_STORE *store = X509_STORE_new();
+        X509_STORE_CTX *ctx = X509_STORE_CTX_new();
+        CHECK(X509_STORE_add_cert(store, agent) == 1, "trust aic-good for missing principal");
+        CHECK(X509_STORE_CTX_init(ctx, store, agent, NULL) == 1, "init missing principal");
+        X509_VERIFY_PARAM_set_aic_flags(X509_STORE_CTX_get0_param(ctx), AIC_VERIFY_DEFAULT);
+        CHECK(X509_verify_cert(ctx) == 0, "missing principal fails");
+        CHECK(X509_STORE_CTX_get_error(ctx) == X509_V_ERR_AIC_PRINCIPAL_NOT_FOUND,
+              "missing principal gives AIC_PRINCIPAL_NOT_FOUND");
+        X509_STORE_CTX_free(ctx);
+        X509_STORE_free(store);
+    }
+
+    /* wrong principal */
+    {
+        X509_STORE *store = X509_STORE_new();
+        X509_STORE_CTX *ctx = X509_STORE_CTX_new();
+        STACK_OF(X509) *untrusted = sk_X509_new_null();
+        sk_X509_push(untrusted, ca); /* wrong cert */
+        CHECK(X509_STORE_add_cert(store, agent) == 1, "trust aic-good for wrong principal");
+        CHECK(X509_STORE_CTX_init(ctx, store, agent, untrusted) == 1, "init wrong principal");
+        X509_VERIFY_PARAM_set_aic_flags(X509_STORE_CTX_get0_param(ctx), AIC_VERIFY_DEFAULT);
+        CHECK(X509_verify_cert(ctx) == 0, "wrong principal fails");
+        {
+            int err = X509_STORE_CTX_get_error(ctx);
+            CHECK(err == X509_V_ERR_AIC_PRINCIPAL_NOT_FOUND || err == X509_V_ERR_AIC_PRINCIPAL_MISMATCH,
+                  "wrong principal gives principal not found/mismatch");
+        }
+        X509_STORE_CTX_free(ctx);
+        X509_STORE_free(store);
+        sk_X509_free(untrusted);
+    }
+
     /* tampered non-critical AIC */
     {
         X509_STORE *store = X509_STORE_new();
