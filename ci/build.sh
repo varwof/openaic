@@ -45,6 +45,18 @@ mkdir -p test/vectors/out build
     -lcrypto -lssl -Wall -Wextra -O2
 ./build/aic_ext_test test/vectors/out
 
+"${CC:-cc}" -o build/aic_chain_test test/aic_chain_test.c lib/openaic.c lib/cjson/cJSON.c \
+    -Ilib -Ilib/cjson -Isrc -I"$PATCH_DIR/include" \
+    -L"$PATCH_DIR" -Wl,-rpath,"$PWD/$PATCH_DIR" \
+    -lcrypto -lssl -Wall -Wextra -O2
+./build/aic_chain_test test/vectors/out
+
+"${CC:-cc}" -o build/aic_tls_test test/aic_tls_test.c \
+    -Isrc -I"$PATCH_DIR/include" \
+    -L"$PATCH_DIR" -Wl,-rpath,"$PWD/$PATCH_DIR" \
+    -lssl -lcrypto -Wall -Wextra -O2
+./build/aic_tls_test
+
 echo "==> CLC core tests"
 make test-clc
 
