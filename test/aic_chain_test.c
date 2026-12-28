@@ -8,6 +8,10 @@
 #include <openssl/pem.h>
 #include <openssl/x509.h>
 #include <openssl/x509_vfy.h>
+#include <openssl/evp.h>
+#include <openssl/rsa.h>
+#include <openssl/obj_mac.h>
+
 
 #include "v3_aic.h"
 #include "aic_verify.h"
@@ -33,6 +37,37 @@ static X509 *test_principal_cb(X509_STORE_CTX *ctx, const AIC_PRINCIPALUID *uid,
     g_principal_calls++;
     return g_principal;
 }
+
+static int make_self_signed_with_aic(X509 **out, int critical, const unsigned char *der, int derlen)
+{
+    EVP_PKEY_CTX *kctx = EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, NULL);
+    EVP_PKEY *pk = NULL; X509 *x = NULL; X509_EXTENSION *ext = NULL; ASN1_OCTET_STRING *os = NULL;
+    int ok = 0;
+    if (!kctx) return 0;
+    if (EVP_PKEY_keygen_init(kctx) <= 0) goto end;
+    if (EVP_PKEY_CTX_set_rsa_keygen_bits(kctx, 2048) <= 0) goto end;
+    if (EVP_PKEY_keygen(kctx, &pk) <= 0) goto end;
+    x = X509_new();
+    ASN1_INTEGER_set(X509_get_serialNumber(x), 1);
+    X509_gmtime_adj(X509_get_notBefore(x), 0);
+    X509_gmtime_adj(X509_get_notAfter(x), 3600);
+    X509_set_pubkey(x, pk);
+    { X509_NAME *n = X509_get_subject_name(x);
+      X509_NAME_add_entry_by_txt(n, "CN", MBSTRING_ASC, (unsigned char*)"aic-invalid", -1, -1, 0);
+      X509_set_issuer_name(x, n); }
+    os = ASN1_OCTET_STRING_new();
+    if (!os) goto end;
+    if (!ASN1_OCTET_STRING_set(os, der, derlen)) goto end;
+    ext = X509_EXTENSION_create_by_NID(NULL, NID_AIC, critical, os);
+    if (!ext) goto end;
+    X509_add_ext(x, ext, -1);
+    if (!X509_sign(x, pk, EVP_sha256())) goto end;
+    *out = x; x = NULL; ok = 1;
+end:
+    ASN1_OCTET_STRING_free(os); X509_EXTENSION_free(ext); X509_free(x); EVP_PKEY_free(pk); EVP_PKEY_CTX_free(kctx);
+    return ok;
+}
+
 
 
 int main(int argc, char **argv) {
@@ -217,6 +252,33 @@ int main(int argc, char **argv) {
         X509_STORE_CTX_free(ctx);
         X509_STORE_free(store);
         sk_X509_free(untrusted);
+    }
+
+    /* invalid AIC DER in extension */
+    {
+        static const unsigned char bad[] = {0x30, 0x03, 0x02, 0x01, 0x2A};
+        X509 *badnc=NULL, *badc=NULL;
+        CHECK(make_self_signed_with_aic(&badnc, 0, bad, sizeof(bad)) == 1, "make non-critical invalid AIC cert");
+        CHECK(make_self_signed_with_aic(&badc, 1, bad, sizeof(bad)) == 1, "make critical invalid AIC cert");
+        if (badnc) {
+            X509_STORE *store=X509_STORE_new(); X509_STORE_CTX *ctx=X509_STORE_CTX_new();
+            X509_STORE_add_cert(store,badnc);
+            X509_STORE_CTX_init(ctx,store,badnc,NULL);
+            X509_VERIFY_PARAM_set_aic_flags(X509_STORE_CTX_get0_param(ctx), AIC_VERIFY_DEFAULT);
+            CHECK(X509_verify_cert(ctx)==0, "non-critical invalid AIC fails with flags");
+            CHECK(X509_STORE_CTX_get_error(ctx)==X509_V_ERR_AIC_EXTENSION_INVALID, "non-critical invalid AIC error code");
+            X509_STORE_CTX_free(ctx); X509_STORE_free(store);
+        }
+        if (badc) {
+            X509_STORE *store=X509_STORE_new(); X509_STORE_CTX *ctx=X509_STORE_CTX_new();
+            X509_STORE_add_cert(store,badc);
+            X509_STORE_CTX_init(ctx,store,badc,NULL);
+            /* no flags: critical should still force verification and fail */
+            CHECK(X509_verify_cert(ctx)==0, "critical invalid AIC fails without flags");
+            CHECK(X509_STORE_CTX_get_error(ctx)==X509_V_ERR_AIC_EXTENSION_INVALID, "critical invalid AIC error code");
+            X509_STORE_CTX_free(ctx); X509_STORE_free(store);
+        }
+        X509_free(badnc); X509_free(badc);
     }
 
     /* store setter API */
