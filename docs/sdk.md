@@ -47,3 +47,11 @@ SSL_CTX_set_aic_verify(ctx, AIC_VERIFY_DEFAULT | AIC_VERIFY_REQUIRE);
 For principal lookup, configure `X509_STORE_set_aic_principal_cb()` on the
 store used for verification. For replay protection, configure
 `X509_STORE_set_aic_replay()` with an `AIC_REPLAY_CTX`.
+
+
+## Notes
+
+- TLS session resumption/tickets reuse an already-verified session and do not
+  re-run `X509_verify_cert()` or AIC checks. Disable resumption if every
+  connection must revalidate AIC.
+- `X509_V_FLAG_IGNORE_CRITICAL` does not bypass AIC verification failures.

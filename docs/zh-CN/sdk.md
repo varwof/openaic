@@ -46,3 +46,10 @@ SSL_CTX_set_aic_verify(ctx, AIC_VERIFY_DEFAULT | AIC_VERIFY_REQUIRE);
 如需 principal 查找，请在实际使用的 `X509_STORE` 上配置
 `X509_STORE_set_aic_principal_cb()`。如需重放保护，请配置
 `X509_STORE_set_aic_replay()` 和 `AIC_REPLAY_CTX`。
+
+
+## 说明
+
+- TLS 会话恢复/ticket 会复用已验证会话，不会重新执行 `X509_verify_cert()`
+  或 AIC 检查；若每次连接都必须重新验证 AIC，请禁用会话恢复。
+- `X509_V_FLAG_IGNORE_CRITICAL` 不能绕过 AIC 验证失败。
