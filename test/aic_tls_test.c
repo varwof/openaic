@@ -262,6 +262,29 @@ int main(int argc,char**argv){
             CHECK(g_cb_calls>0, "principal callback used for mTLS AIC client");
             SSL_CTX_free(s2); SSL_CTX_free(c2);
         }
+        /* tampered AIC client cert */
+        {
+            char pt[1024]; snprintf(pt,sizeof(pt),"%s/aic-tampered.pem",vd);
+            X509 *tc=load_cert(pt);
+            if (tc) {
+                X509 *sc2=NULL; EVP_PKEY *sk2=NULL; make_cert(&sc2,&sk2);
+                SSL_CTX *s2=SSL_CTX_new(TLS_server_method());
+                SSL_CTX *c2=SSL_CTX_new(TLS_client_method());
+                SSL_CTX_use_certificate(s2,sc2); SSL_CTX_use_PrivateKey(s2,sk2);
+                X509_STORE_add_cert(SSL_CTX_get_cert_store(s2), tc);
+                SSL_CTX_set_verify(s2, SSL_VERIFY_PEER|SSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+                g_cb_calls=0; g_cb_cert=pu;
+                X509_STORE_set_aic_principal_cb(SSL_CTX_get_cert_store(s2), principal_cb, NULL);
+                SSL_CTX_set_aic_verify(s2, AIC_VERIFY_DEFAULT);
+                SSL_CTX_use_certificate(c2,tc); SSL_CTX_use_PrivateKey(c2,ak);
+                X509_STORE_add_cert(SSL_CTX_get_cert_store(c2), sc2);
+                SSL_CTX_set_verify(c2, SSL_VERIFY_PEER, NULL);
+                X509_VERIFY_PARAM_set1_host(SSL_CTX_get0_param(c2), "localhost", 0);
+                long cvr2=-1,svr2=-1;
+                CHECK(do_handshake_ex(s2,c2,&cvr2,&svr2)==0, "mTLS rejects tampered AIC client cert");
+                SSL_CTX_free(s2); SSL_CTX_free(c2); X509_free(tc); X509_free(sc2); EVP_PKEY_free(sk2);
+            }
+        }
         X509_free(ac); EVP_PKEY_free(ak); X509_free(pu); X509_free(sc); EVP_PKEY_free(sk);
         g_cb_cert=NULL; g_cb_calls=0;
     }
