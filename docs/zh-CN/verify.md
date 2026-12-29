@@ -86,22 +86,31 @@ Composite ML-DSA 公钥）。
   拒绝、`principalUid.keyHash` 精确长度、requestedLifetime 边界及 capability /
   constraint 长度限制。
 
-## 默认关闭、显式启用
+## 验证策略
 
-OpenSSL 3.5 原厂验证行为**不被改变**。启用方式：
+- 当前规范/签发流程默认 AIC 为 `critical=false`。
+- 验证已接入 `X509_verify_cert()` / TLS 证书链验证：
+  - **critical AIC** 自动强制验证（验证失败则失败）
+  - **non-critical AIC** 在配置 AIC flags 时验证
+  - 不含 AIC 的证书除非设置 `AIC_VERIFY_REQUIRE` 否则保持接受
+- `X509_V_FLAG_IGNORE_CRITICAL` 不能绕过 AIC 验证失败。
+- `aic_verify_cb()` 保留为兼容性 no-op。
+
+对不含 AIC 的证书，除非显式要求 AIC，否则 OpenSSL 原有验证行为不变。
+
+为 non-critical AIC 启用（或附加策略 flags）：
 
 ```c
 #include <openssl/x509_vfy.h>
-#include "aic_verify.h"
+#include <openssl/aic.h>
 
-/* 方式 A：verify 回调（推荐，可配合现有 X509_STORE_CTX） */
-X509_VERIFY_PARAM_set_aic_flags(ctx->param, AIC_VERIFY_REQUIRE
-                                              | AIC_VERIFY_CHECK_SPKI
-                                              | AIC_VERIFY_VERIFY_DA);
-X509_STORE_CTX_set_verify_cb(ctx, aic_verify_cb);
+/* 方式 A：X.509 / TLS 链验证（推荐） */
+X509_VERIFY_PARAM_set_aic_flags(X509_STORE_CTX_get0_param(ctx),
+                                AIC_VERIFY_DEFAULT | AIC_VERIFY_REQUIRE);
+/* TLS：SSL_CTX_set_aic_verify(ctx_ssl, AIC_VERIFY_DEFAULT); */
 
 /* 方式 B：直接调用（不依赖 X509_STORE_CTX） */
-AIC_VERIFY_OPTS opts = { .flags = AIC_VERIFY_CHECK_SPKI | AIC_VERIFY_VERIFY_DA };
+AIC_VERIFY_OPTS opts = { .flags = AIC_VERIFY_DEFAULT };
 int rc = AIC_verify_cert(agent_cert, untrusted, &opts);
 ```
 
