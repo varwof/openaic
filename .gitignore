@@ -11,3 +11,7 @@
 # Go
 /test/vectors/out/
 /test/verify_jwt/out/
+
+# .NET interop helper build artifacts
+test/tls_interop_dotnet/obj/
+test/tls_interop_dotnet/bin/

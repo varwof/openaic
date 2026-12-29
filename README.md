@@ -123,7 +123,7 @@ make build        # unpack → copy surgery tree → Configure → make (serial)
 make test         # full OpenSSL test suite + openaic tests
 make test-aic     # rebuild Go vectors + run AIC extension tests
 make test-tls     # TLS handshake smoke test (AIC verify result)
-make test-tls-interop # live TLS 1.3 handshakes with Go (ML-KEM + AIC)
+make test-tls-interop # live TLS 1.3 handshakes with Go/Java/.NET + AIC
 make test-cross   # Go/Java/.NET cross-language AIC/PQC/CLC vectors
 make test-sdk     # staged install + consumer compile/run smoke
 make gen-patch    # regenerate patch/openssl-3.5.10-aic.patch from the surgery tree
