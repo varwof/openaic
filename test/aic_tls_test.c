@@ -261,6 +261,7 @@ int main(int argc,char**argv){
             X509_VERIFY_PARAM_set1_host(SSL_CTX_get0_param(c2), "localhost", 0);
             long cvr2=-1,svr2=-1;
             CHECK(do_handshake_ex(s2,c2,&cvr2,&svr2)==1, "mTLS succeeds with valid AIC client cert");
+            CHECK(svr2==X509_V_OK, "mTLS server verify result ok");
             CHECK(g_cb_calls>0, "principal callback used for mTLS AIC client");
             SSL_CTX_free(s2); SSL_CTX_free(c2);
         }
