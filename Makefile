@@ -230,6 +230,13 @@ install-sdk: sdk-libs
 	@printf 'set(PACKAGE_VERSION "%s")\nset(PACKAGE_VERSION_COMPATIBLE TRUE)\n' "$(OPENAIC_VERSION)" > $(OPENAIC_SDK_LIBDIR)/cmake/openaic/openaicConfigVersion.cmake
 	@echo ">> SDK installed to $(DESTDIR)$(INSTALL_PREFIX)"
 
+.PHONY: examples
+examples: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
+	@mkdir -p build
+	@$(CC) -o build/example-verify-cert examples/verify_cert.c -Isrc -I$(PATCH_DIR)/include -L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) -lcrypto -lssl -Wall -Wextra -O2
+	@$(CC) -o build/example-tls-aic examples/tls_aic.c -Isrc -I$(PATCH_DIR)/include -L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) -lssl -lcrypto -Wall -Wextra -O2
+	@echo ">> examples built in build/"
+
 .PHONY: test-sdk
 test-sdk:
 	@rm -rf /tmp/openaic-sdk-stage
