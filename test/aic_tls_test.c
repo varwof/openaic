@@ -293,6 +293,26 @@ int main(int argc,char**argv){
         g_cb_cert=NULL; g_cb_calls=0;
     }
 
+    /* SSL_set_aic_verify on SSL object */
+    {
+        X509 *cert2=NULL; EVP_PKEY *key2=NULL;
+        CHECK(make_cert(&cert2,&key2)==1, "make cert for SSL_set_aic_verify");
+        SSL_CTX *s2=SSL_CTX_new(TLS_server_method());
+        SSL_CTX *c2=SSL_CTX_new(TLS_client_method());
+        SSL_CTX_use_certificate(s2,cert2); SSL_CTX_use_PrivateKey(s2,key2); SSL_CTX_check_private_key(s2);
+        SSL_CTX_set_verify(s2, SSL_VERIFY_NONE, NULL);
+        X509_STORE_add_cert(SSL_CTX_get_cert_store(c2), cert2);
+        SSL_CTX_set_verify(c2, SSL_VERIFY_PEER, NULL);
+        SSL *ss=SSL_new(s2), *cs=SSL_new(c2); BIO *sio=NULL,*cio=NULL;
+        SSL_set_aic_verify(cs, AIC_VERIFY_REQUIRE | AIC_VERIFY_DEFAULT);
+        BIO_new_bio_pair(&sio,0,&cio,0); SSL_set_bio(ss,sio,sio); SSL_set_bio(cs,cio,cio);
+        SSL_set_connect_state(cs); SSL_set_accept_state(ss);
+        for(int i=0;i<30;i++){ int r1=SSL_do_handshake(cs); int r2=SSL_do_handshake(ss); if(SSL_is_init_finished(cs)&&SSL_is_init_finished(ss)) break; if(r1<0){int e=SSL_get_error(cs,r1); if(e!=SSL_ERROR_WANT_READ&&e!=SSL_ERROR_WANT_WRITE) break;} if(r2<0){int e=SSL_get_error(ss,r2); if(e!=SSL_ERROR_WANT_READ&&e!=SSL_ERROR_WANT_WRITE) break;} }
+        CHECK(!SSL_is_init_finished(cs), "SSL_set_aic_verify causes handshake failure");
+        CHECK(SSL_get_verify_result(cs) == X509_V_ERR_AIC_MISSING, "SSL_set_aic_verify gives AIC_MISSING");
+        SSL_free(ss); SSL_free(cs); SSL_CTX_free(s2); SSL_CTX_free(c2); X509_free(cert2); EVP_PKEY_free(key2);
+    }
+
     /* session resumption smoke (behavior unchanged) */
     {
         X509 *cert=NULL; EVP_PKEY *key=NULL;
