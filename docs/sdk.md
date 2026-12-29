@@ -64,3 +64,25 @@ store used for verification. For replay protection, configure
   re-run `X509_verify_cert()` or AIC checks. Disable resumption if every
   connection must revalidate AIC.
 - `X509_V_FLAG_IGNORE_CRITICAL` does not bypass AIC verification failures.
+
+## Deployment and release notes (preview)
+
+- Critical AIC is verified automatically during `X509_verify_cert()` / TLS;
+  non-critical AIC requires AIC flags. Certificates without AIC keep stock
+  OpenSSL behavior unless `AIC_VERIFY_REQUIRE` is set.
+- Current spec/signing flows emit AIC with `critical=false`
+  (`docs/config.md`); choose critical issuance only where the verifier path is
+  known to run this patched OpenSSL (or another implementation with equivalent
+  critical-extension handling).
+- `AIC_VERIFY_REQUIRE_PQC` makes DA and certificate signatures/keys require
+  ML-DSA or Composite ML-DSA; `X25519MLKEM768` is the default TLS 1.3 group
+  in this OpenSSL 3.5 build.
+- Replay state is in-process only (bounded cache, optional TTL via
+  `AIC_replay_set_ttl()`). Multi-process/restart deduplication needs an
+  external design.
+- TLS session resumption/tickets reuse an already-verified session and do not
+  re-run `X509_verify_cert()`/AIC checks. If every connection must revalidate
+  AIC, disable session tickets/resumption on the SSL_CTX.
+- Release gate: `make check-patch`, `make test-all`, `make test-openssl`,
+  `make test-sdk`, `make test-asan`, `make test-fuzz`, and `make test-full`
+  for an OpenSSL release/rebase.
