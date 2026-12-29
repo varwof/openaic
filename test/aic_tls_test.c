@@ -199,6 +199,8 @@ int main(int argc,char**argv){
             SSL_CTX_set_verify(c2, SSL_VERIFY_PEER, NULL);
             CHECK(do_handshake_ex(s2,c2,&cvr,&svr)==0, "TLS fails when principal callback returns NULL");
             CHECK(g_cb_calls > 0, "principal callback invoked in TLS");
+            CHECK(cvr == X509_V_ERR_AIC_PRINCIPAL_NOT_FOUND || cvr == X509_V_ERR_AIC_PRINCIPAL_MISMATCH,
+                  "TLS principal callback NULL gives principal error");
             SSL_CTX_free(s2); SSL_CTX_free(c2); X509_free(bc); EVP_PKEY_free(bk);
         }
         free(der);
