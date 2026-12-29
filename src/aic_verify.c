@@ -11,6 +11,8 @@
  */
 
 #include <string.h>
+#include <stdint.h>
+#include <time.h>
 #include <openssl/asn1.h>
 #include <openssl/core_names.h>
 #include <openssl/crypto.h>
@@ -1264,7 +1266,9 @@ static X509 *aic_find_user_by_keyhash(const AIC_PRINCIPALUID *pu,
 
 struct aic_replay_ctx_st {
     unsigned char (*nonces)[32];
+    uint64_t *expires;
     size_t n, cap;
+    uint32_t ttl_seconds; /* 0 = no expiry */
     CRYPTO_RWLOCK *lock;
 };
 
@@ -1282,12 +1286,23 @@ AIC_REPLAY_CTX *AIC_replay_new(void)
     return ctx;
 }
 
+void AIC_replay_set_ttl(AIC_REPLAY_CTX *ctx, uint32_t ttl_seconds)
+{
+    if (ctx == NULL || ctx->lock == NULL)
+        return;
+    if (!CRYPTO_THREAD_write_lock(ctx->lock))
+        return;
+    ctx->ttl_seconds = ttl_seconds;
+    CRYPTO_THREAD_unlock(ctx->lock);
+}
+
 void AIC_replay_free(AIC_REPLAY_CTX *ctx)
 {
     if (ctx == NULL)
         return;
     CRYPTO_THREAD_lock_free(ctx->lock);
     OPENSSL_free(ctx->nonces);
+    OPENSSL_free(ctx->expires);
     OPENSSL_free(ctx);
 }
 
@@ -1296,12 +1311,31 @@ int AIC_replay_check(AIC_REPLAY_CTX *ctx, const unsigned char *nonce,
 {
     size_t i;
     unsigned char (*p)[32];
+    uint64_t *e;
+    uint64_t now = 0;
     int ret = 0;
 
     if (ctx == NULL || nonce_len != 32 || ctx->lock == NULL)
         return 0;
     if (!CRYPTO_THREAD_write_lock(ctx->lock))
         return 0;
+    if (ctx->ttl_seconds > 0)
+        now = (uint64_t)time(NULL);
+    /* drop expired entries (compact) */
+    if (ctx->ttl_seconds > 0 && ctx->n > 0) {
+        size_t w = 0;
+        for (i = 0; i < ctx->n; i++) {
+            if (ctx->expires != NULL && ctx->expires[i] <= now)
+                continue;
+            if (w != i) {
+                memcpy(ctx->nonces[w], ctx->nonces[i], 32);
+                if (ctx->expires != NULL)
+                    ctx->expires[w] = ctx->expires[i];
+            }
+            w++;
+        }
+        ctx->n = w;
+    }
     if (ctx->n >= AIC_REPLAY_MAX_ENTRIES)
         goto out; /* fail closed at the replay-cache bound */
     for (i = 0; i < ctx->n; i++) {
@@ -1314,9 +1348,15 @@ int AIC_replay_check(AIC_REPLAY_CTX *ctx, const unsigned char *nonce,
         if (p == NULL)
             goto out;
         ctx->nonces = p;
+        e = OPENSSL_realloc(ctx->expires, newcap * sizeof(ctx->expires[0]));
+        if (e == NULL)
+            goto out;
+        ctx->expires = e;
         ctx->cap = newcap;
     }
     memcpy(ctx->nonces[ctx->n], nonce, 32);
+    if (ctx->expires != NULL)
+        ctx->expires[ctx->n] = (ctx->ttl_seconds > 0) ? (now + ctx->ttl_seconds) : 0;
     ctx->n++;
     ret = 1;
 out:
