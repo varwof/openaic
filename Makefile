@@ -200,6 +200,10 @@ test-asan:
 check-patch:
 	@sh ci/check-patch.sh
 
+.PHONY: test-fuzz
+test-fuzz:
+	@sh ci/fuzz-smoke.sh
+
 .PHONY: test-full
 test-full: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
 	@$(MAKE) -C $(PATCH_DIR) -j"$(shell nproc 2>/dev/null || echo 2)" test \

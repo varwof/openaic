@@ -118,6 +118,8 @@ symbols must be appended to `util/libcrypto.num` (format
 - `make test-asan` (`ci/asan.sh`) builds patched OpenSSL with ASan+UBSan
   (`no-shared`) and runs the AIC/AIC-TLS/PQC-TLS tests;
 - `make test-full` runs the complete OpenSSL upstream test suite;
+- `make test-fuzz` runs a short libFuzzer/ASan/UBSan smoke test on AIC DER
+  parsing (after `make test-asan`);
 - `ci/build.sh` runs `make check-patch`, `make test-all`, `make test-openssl`
   and `make test-sdk`;
 - full `make test` runs OpenSSL's upstream test suite plus the openaic tests.
