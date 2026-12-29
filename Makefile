@@ -171,6 +171,17 @@ test-tls: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
 test-all: test-clc test-aic test-tls test-verify-jwt
 	@echo ">> all public openaic tests OK"
 
+.PHONY: test-openssl
+test-openssl: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
+	@$(MAKE) -C $(PATCH_DIR) -j"$(shell nproc 2>/dev/null || echo 2)" test \
+		TESTS="test_x509 test_internal_x509 test_verify test_ssl test_sslapi test_ordinals" >/tmp/openaic-ossl-targeted.log 2>&1 || { \
+		echo ">> OpenSSL targeted test failure, tail:"; tail -40 /tmp/openaic-ossl-targeted.log; exit 1; }
+	@echo ">> OpenSSL targeted tests OK"
+
+.PHONY: test-asan
+test-asan:
+	@sh ci/asan.sh
+
 .PHONY: clean
 clean:
 	@rm -rf $(PATCH_DIR) build

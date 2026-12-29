@@ -110,6 +110,10 @@ symbols must be appended to `util/libcrypto.num` (format
   `git diff openssl-3.5.10-base..HEAD` in `openssl-src/` and ensure deletions
   are only intentional edits;
 - `make build` builds from a copy;
-- CI (`ci/build.sh`) verifies `git apply --check` on a pristine 3.5.10 tree
-  before building;
+- `make test-openssl` runs targeted upstream tests (`test_x509`,
+  `test_internal_x509`, `test_verify`, `test_ssl`, `test_sslapi`,
+  `test_ordinals`);
+- `make test-asan` (`ci/asan.sh`) builds patched OpenSSL with ASan+UBSan
+  (`no-shared`) and runs the AIC/AIC-TLS/PQC-TLS tests;
+- `ci/build.sh` runs `make test-all`, `make test-openssl` and `make test-sdk`;
 - full `make test` runs OpenSSL's upstream test suite plus the openaic tests.
