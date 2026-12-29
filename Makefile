@@ -226,7 +226,7 @@ install-sdk: sdk-libs
 	@cp -f build/openaic-tool $(OPENAIC_SDK_BINDIR)/
 	@sed -e 's|@PREFIX@|$(INSTALL_PREFIX)|g' -e 's|@VERSION@|$(OPENAIC_VERSION)|g' -e 's|@LIBSUBDIR@|$(OPENAIC_LIBSUBDIR)|g' packaging/openaic.pc.in > $(OPENAIC_SDK_PCDIR)/openaic.pc
 	@mkdir -p $(OPENAIC_SDK_LIBDIR)/cmake/openaic
-	@sed -e 's|@VERSION@|$(OPENAIC_VERSION)|g' -e 's|@PACKAGE_INCLUDE_INSTALL_DIR@|$(INSTALL_PREFIX)/include|g' -e 's|@PACKAGE_LIB_INSTALL_DIR@|$(INSTALL_PREFIX)/$(OPENAIC_LIBSUBDIR)|g' -e 's|@PACKAGE_INIT@||g' packaging/openaicConfig.cmake.in > $(OPENAIC_SDK_LIBDIR)/cmake/openaic/openaicConfig.cmake
+	@sed -e 's|@VERSION@|$(OPENAIC_VERSION)|g' -e 's|@LIBSUBDIR@|$(OPENAIC_LIBSUBDIR)|g' packaging/openaicConfig.cmake.in > $(OPENAIC_SDK_LIBDIR)/cmake/openaic/openaicConfig.cmake
 	@printf 'set(PACKAGE_VERSION "%s")\nset(PACKAGE_VERSION_COMPATIBLE TRUE)\n' "$(OPENAIC_VERSION)" > $(OPENAIC_SDK_LIBDIR)/cmake/openaic/openaicConfigVersion.cmake
 	@echo ">> SDK installed to $(DESTDIR)$(INSTALL_PREFIX)"
 

@@ -1,6 +1,27 @@
-@PACKAGE_INIT@
+# Preview CMake package config for openaic SDK.
+get_filename_component(_openaic_prefix "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 set(OPENAIC_VERSION "@VERSION@")
-set_and_check(OPENAIC_INCLUDE_DIR "@PACKAGE_INCLUDE_INSTALL_DIR@")
-set_and_check(OPENAIC_LIB_DIR "@PACKAGE_LIB_INSTALL_DIR@")
+set(OPENAIC_INCLUDE_DIR "${_openaic_prefix}/include")
 set(OPENAIC_INCLUDE_DIRS "${OPENAIC_INCLUDE_DIR}" "${OPENAIC_INCLUDE_DIR}/openaic")
-set(OPENAIC_LIBRARIES "${OPENAIC_LIB_DIR}/libopenaic.so" "${OPENAIC_LIB_DIR}/libopenaic-clc.so" "${OPENAIC_LIB_DIR}/libopenaic-cjson.so" "${OPENAIC_LIB_DIR}/libssl.so" "${OPENAIC_LIB_DIR}/libcrypto.so")
+set(OPENAIC_LIB_DIR "${_openaic_prefix}/@LIBSUBDIR@")
+
+foreach(_lib openaic openaic-clc openaic-cjson)
+  if(NOT TARGET openaic::${_lib})
+    add_library(openaic::${_lib} SHARED IMPORTED)
+    set_target_properties(openaic::${_lib} PROPERTIES
+      IMPORTED_LOCATION "${OPENAIC_LIB_DIR}/lib${_lib}.so.0"
+      INTERFACE_INCLUDE_DIRECTORIES "${OPENAIC_INCLUDE_DIRS}"
+      INTERFACE_COMPILE_DEFINITIONS "AICK_HAVE_OPENSSL")
+  endif()
+endforeach()
+
+if(NOT TARGET openaic::crypto)
+  add_library(openaic::crypto SHARED IMPORTED)
+  set_target_properties(openaic::crypto PROPERTIES IMPORTED_LOCATION "${OPENAIC_LIB_DIR}/libcrypto.so.3")
+endif()
+if(NOT TARGET openaic::ssl)
+  add_library(openaic::ssl SHARED IMPORTED)
+  set_target_properties(openaic::ssl PROPERTIES IMPORTED_LOCATION "${OPENAIC_LIB_DIR}/libssl.so.3")
+endif()
+
+set(OPENAIC_LIBRARIES openaic::openaic openaic::openaic-clc openaic::openaic-cjson openaic::ssl openaic::crypto)
