@@ -139,21 +139,23 @@ The spec requires a 32-byte random nonce to prevent DA replay. Threat model:
 - Freshness is primarily guaranteed by the CA issuing a nonce challenge before
   signing (the `core` serve layer);
 - This hook's `AIC_REPLAY_CTX` provides a session-scoped one-shot check
-  (off by default, to avoid false positives in stateless verification).
-  Production hardening (TODO):
-  - Replace the unbounded array with a nonce → TTL (e.g. 300s) + LRU cache;
+  (off by default, to avoid false positives in stateless verification);
+- The cache is bounded and supports expiry via `AIC_replay_set_ttl()`.
+  Remaining production hardening (TODO):
   - Optional persistence (cross-process dedup after restart);
   - Clock check: alert on deviation between `da.timestamp` and local clock.
 
 ## Security boundaries and non-goals
 
-- The AIC extension hook is **off by default** and is "authorization
-  evidence", not a trust anchor. The patch does extend OpenSSL's chain
-  signature verification for Composite ML-DSA certificates
-  (`AIC_verify_x509_cert_signature()`), but it does not require AIC on a chain
-  position. If "some cert in the chain must carry critical AIC" is required,
-  the caller (e.g. a gateway / proxy) calls `AIC_verify_cert` for the relevant
-  position inside its callback and decides.
+- AIC is "authorization evidence", not a trust anchor. Critical AIC is
+  verified automatically during `X509_verify_cert()` / TLS; non-critical AIC
+  is opt-in through AIC flags, and certificates without AIC keep stock
+  behavior unless `AIC_VERIFY_REQUIRE` is set. The patch does extend OpenSSL's
+  chain signature verification for Composite ML-DSA certificates
+  (`AIC_verify_x509_cert_signature()`), but it does not require AIC on a
+  specific chain position. If "some cert in the chain must carry AIC" is
+  required, the caller (e.g. a gateway / proxy) calls `AIC_verify_cert` for
+  the relevant position inside its callback and decides.
 - JSON validation of `parameters` is structural only (e.g. `max-concurrent`
   `{"max":N}`); no permission decisions are made here. Authorization is judged
   upstream using `FullID = schemeId:capabilityId`.

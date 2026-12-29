@@ -189,6 +189,7 @@ int main(int argc,char**argv){
                   "critical unverifiable AIC verify result");
 
             /* same cert, principal callback invoked */
+            SSL_CTX_free(s2); SSL_CTX_free(c2);
             g_cb_calls = 0; g_cb_cert = NULL;
             s2=SSL_CTX_new(TLS_server_method());
             c2=SSL_CTX_new(TLS_client_method());

@@ -106,17 +106,20 @@ static AIC_DATBS *aic_build_tbs(const AIC *aic,
     if (aic->agentId != NULL && !ASN1_STRING_copy(tbs->agentId, aic->agentId))
         goto err;
     if (aic->principalUid != NULL) {
+        AIC_PRINCIPALUID_free(tbs->principalUid);
         tbs->principalUid = ASN1_item_dup(ASN1_ITEM_rptr(AIC_PRINCIPALUID),
                                           aic->principalUid);
         if (tbs->principalUid == NULL)
             goto err;
     }
     if (da->reason != NULL) {
+        AIC_REASON_free(tbs->reason);
         tbs->reason = ASN1_item_dup(ASN1_ITEM_rptr(AIC_REASON), da->reason);
         if (tbs->reason == NULL)
             goto err;
     }
     if (aic->capabilities != NULL) {
+        sk_AIC_CAPABILITY_free(tbs->capabilities);
         tbs->capabilities = sk_AIC_CAPABILITY_new_reserve(NULL,
                                sk_AIC_CAPABILITY_num(aic->capabilities));
         if (tbs->capabilities == NULL)
@@ -137,6 +140,7 @@ static AIC_DATBS *aic_build_tbs(const AIC *aic,
             tbs->delegationMode, ASN1_INTEGER_get(aic->delegationMode)))
         goto err;
     if (aic->authorizationConstraints != NULL) {
+        sk_AIC_CAPABILITY_free(tbs->authorizationConstraints);
         tbs->authorizationConstraints = sk_AIC_CAPABILITY_new_reserve(NULL,
                                sk_AIC_CAPABILITY_num(aic->authorizationConstraints));
         if (tbs->authorizationConstraints == NULL)
@@ -170,11 +174,9 @@ static AIC_DATBS *aic_build_tbs(const AIC *aic,
         /* Fail-closed: a v2 TBS without the agent SPKI cannot be rebuilt. */
         if (agentSPKI == NULL || agentSPKILen == 0)
             goto err;
+        AIC_AGENTKEYBINDING_free(tbs->agentKeyBinding);
         tbs->agentKeyBinding = AIC_AGENTKEYBINDING_new();
         if (tbs->agentKeyBinding == NULL)
-            goto err;
-        tbs->agentKeyBinding->keyHash = ASN1_OCTET_STRING_new();
-        if (tbs->agentKeyBinding->keyHash == NULL)
             goto err;
         SHA256(agentSPKI, agentSPKILen, md);
         if (!ASN1_OCTET_STRING_set(tbs->agentKeyBinding->keyHash,
@@ -183,7 +185,8 @@ static AIC_DATBS *aic_build_tbs(const AIC *aic,
         /* hashAlgo is always emitted (matches Go MakeAgentKeyBinding which
          * sets it even for the SHA-256 default), as a bare SEQUENCE { OID }
          * with no NULL parameters so the TBS DER is byte-identical. */
-        tbs->agentKeyBinding->hashAlgo = X509_ALGOR_new();
+        if (tbs->agentKeyBinding->hashAlgo == NULL)
+            tbs->agentKeyBinding->hashAlgo = X509_ALGOR_new();
         if (tbs->agentKeyBinding->hashAlgo == NULL)
             goto err;
         X509_ALGOR_set0(tbs->agentKeyBinding->hashAlgo,

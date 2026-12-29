@@ -86,7 +86,7 @@ static void check_pqc_case(const char *vd, const char *label, X509 *user)
     rc = AIC_verify_cert(tampered, st, &opts);
     CHECK(rc == 0, msg);
 
-    sk_X509_pop_free(st, X509_free);
+    sk_X509_free(st);
     X509_free(good);
     X509_free(tampered);
 }
@@ -434,7 +434,7 @@ int main(int argc, char **argv)
         } else {
             CHECK(0, "load RequirePQC ML-DSA vector");
         }
-        sk_X509_pop_free(pqcUntrusted, X509_free);
+        sk_X509_free(pqcUntrusted);
         X509_free(pqcAgent);
         X509_free(pqcUser);
     }
@@ -532,7 +532,7 @@ int main(int argc, char **argv)
         } else {
             CHECK(0, "load aic-mldsa-wrongalg vector");
         }
-        sk_X509_pop_free(st, X509_free);
+        sk_X509_free(st);
         X509_free(p);
         X509_free(a);
     }
@@ -583,8 +583,7 @@ int main(int argc, char **argv)
     }
     CHECK(openaic_validate_constraint_scheme("constraint") == 1, "json: constraint scheme");
 
-    sk_X509_pop_free(untrusted, X509_free);
-    X509_free(user);
+    sk_X509_free(untrusted);
     /* P1: X509_VERIFY_PARAM AIC flags (no global table, inherit-safe). */
     {
         X509_VERIFY_PARAM *p1 = X509_VERIFY_PARAM_new();
@@ -609,6 +608,7 @@ int main(int argc, char **argv)
         CHECK(rc == 0, "REQUIRE rejects cert without AIC");
     }
 
+    X509_free(user);
     X509_free(agent);
     X509_free(tampered);
     X509_free(mismatch);

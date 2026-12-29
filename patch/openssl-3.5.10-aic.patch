@@ -107,10 +107,10 @@ index cac66c0..6653848 100644
 +1 3 6 1 4 1 66257 1 1		: aic		: AIC
 diff --git a/crypto/x509/aic_verify.c b/crypto/x509/aic_verify.c
 new file mode 100644
-index 0000000..f6f4715
+index 0000000..002c0bc
 --- /dev/null
 +++ b/crypto/x509/aic_verify.c
-@@ -0,0 +1,1713 @@
+@@ -0,0 +1,1716 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Jijie Wei (varwof)
 + * SPDX-License-Identifier: Apache-2.0
@@ -219,17 +219,20 @@ index 0000000..f6f4715
 +    if (aic->agentId != NULL && !ASN1_STRING_copy(tbs->agentId, aic->agentId))
 +        goto err;
 +    if (aic->principalUid != NULL) {
++        AIC_PRINCIPALUID_free(tbs->principalUid);
 +        tbs->principalUid = ASN1_item_dup(ASN1_ITEM_rptr(AIC_PRINCIPALUID),
 +                                          aic->principalUid);
 +        if (tbs->principalUid == NULL)
 +            goto err;
 +    }
 +    if (da->reason != NULL) {
++        AIC_REASON_free(tbs->reason);
 +        tbs->reason = ASN1_item_dup(ASN1_ITEM_rptr(AIC_REASON), da->reason);
 +        if (tbs->reason == NULL)
 +            goto err;
 +    }
 +    if (aic->capabilities != NULL) {
++        sk_AIC_CAPABILITY_free(tbs->capabilities);
 +        tbs->capabilities = sk_AIC_CAPABILITY_new_reserve(NULL,
 +                               sk_AIC_CAPABILITY_num(aic->capabilities));
 +        if (tbs->capabilities == NULL)
@@ -250,6 +253,7 @@ index 0000000..f6f4715
 +            tbs->delegationMode, ASN1_INTEGER_get(aic->delegationMode)))
 +        goto err;
 +    if (aic->authorizationConstraints != NULL) {
++        sk_AIC_CAPABILITY_free(tbs->authorizationConstraints);
 +        tbs->authorizationConstraints = sk_AIC_CAPABILITY_new_reserve(NULL,
 +                               sk_AIC_CAPABILITY_num(aic->authorizationConstraints));
 +        if (tbs->authorizationConstraints == NULL)
@@ -283,11 +287,9 @@ index 0000000..f6f4715
 +        /* Fail-closed: a v2 TBS without the agent SPKI cannot be rebuilt. */
 +        if (agentSPKI == NULL || agentSPKILen == 0)
 +            goto err;
++        AIC_AGENTKEYBINDING_free(tbs->agentKeyBinding);
 +        tbs->agentKeyBinding = AIC_AGENTKEYBINDING_new();
 +        if (tbs->agentKeyBinding == NULL)
-+            goto err;
-+        tbs->agentKeyBinding->keyHash = ASN1_OCTET_STRING_new();
-+        if (tbs->agentKeyBinding->keyHash == NULL)
 +            goto err;
 +        SHA256(agentSPKI, agentSPKILen, md);
 +        if (!ASN1_OCTET_STRING_set(tbs->agentKeyBinding->keyHash,
@@ -296,7 +298,8 @@ index 0000000..f6f4715
 +        /* hashAlgo is always emitted (matches Go MakeAgentKeyBinding which
 +         * sets it even for the SHA-256 default), as a bare SEQUENCE { OID }
 +         * with no NULL parameters so the TBS DER is byte-identical. */
-+        tbs->agentKeyBinding->hashAlgo = X509_ALGOR_new();
++        if (tbs->agentKeyBinding->hashAlgo == NULL)
++            tbs->agentKeyBinding->hashAlgo = X509_ALGOR_new();
 +        if (tbs->agentKeyBinding->hashAlgo == NULL)
 +            goto err;
 +        X509_ALGOR_set0(tbs->agentKeyBinding->hashAlgo,
