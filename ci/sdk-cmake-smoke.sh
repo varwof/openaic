@@ -14,4 +14,3 @@ cmake -S /tmp/openaic-sdk-cmake -B /tmp/openaic-sdk-cmake/build -DOPENAIC_CMAKE_
 cmake --build /tmp/openaic-sdk-cmake/build >>/tmp/openaic-sdk-cmake.log 2>&1
 /tmp/openaic-sdk-cmake/build/c >/tmp/openaic-sdk-consumer-cmake.out
 grep -q "CLC-1.20" /tmp/openaic-sdk-consumer-cmake.out
-echo ">> SDK CMake consumer smoke OK"
