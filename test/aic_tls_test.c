@@ -284,6 +284,7 @@ int main(int argc,char**argv){
                 X509_VERIFY_PARAM_set1_host(SSL_CTX_get0_param(c2), "localhost", 0);
                 long cvr2=-1,svr2=-1;
                 CHECK(do_handshake_ex(s2,c2,&cvr2,&svr2)==0, "mTLS rejects tampered AIC client cert");
+                CHECK(svr2 == X509_V_ERR_AIC_DELEGATION_SIGNATURE_INVALID, "mTLS tampered AIC server verify result");
                 SSL_CTX_free(s2); SSL_CTX_free(c2); X509_free(tc); X509_free(sc2); EVP_PKEY_free(sk2);
             }
         }
