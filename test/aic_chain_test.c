@@ -156,24 +156,54 @@ int main(int argc, char **argv) {
         X509_STORE_free(store);
     }
 
-    /* wrong principal */
+    /* wrong principal (different identity) */
     {
         X509_STORE *store = X509_STORE_new();
         X509_STORE_CTX *ctx = X509_STORE_CTX_new();
         STACK_OF(X509) *untrusted = sk_X509_new_null();
-        sk_X509_push(untrusted, ca); /* wrong cert */
+        sk_X509_push(untrusted, ca); /* wrong cert, different identity */
         CHECK(X509_STORE_add_cert(store, agent) == 1, "trust aic-good for wrong principal");
         CHECK(X509_STORE_CTX_init(ctx, store, agent, untrusted) == 1, "init wrong principal");
         X509_VERIFY_PARAM_set_aic_flags(X509_STORE_CTX_get0_param(ctx), AIC_VERIFY_DEFAULT);
         CHECK(X509_verify_cert(ctx) == 0, "wrong principal fails");
         {
             int err = X509_STORE_CTX_get_error(ctx);
-            CHECK(err == X509_V_ERR_AIC_PRINCIPAL_NOT_FOUND || err == X509_V_ERR_AIC_PRINCIPAL_MISMATCH,
-                  "wrong principal gives principal not found/mismatch");
+            CHECK(err == X509_V_ERR_AIC_PRINCIPAL_NOT_FOUND,
+                  "different-identity principal gives NOT_FOUND");
         }
         X509_STORE_CTX_free(ctx);
         X509_STORE_free(store);
         sk_X509_free(untrusted);
+    }
+
+    /* same identity, different key => mismatch */
+    {
+        EVP_PKEY_CTX *kctx = EVP_PKEY_CTX_new_id(EVP_PKEY_EC, NULL);
+        EVP_PKEY *pk=NULL; X509 *same_id=NULL; int ok=0;
+        if (kctx && EVP_PKEY_keygen_init(kctx)>0 && EVP_PKEY_CTX_set_ec_paramgen_curve_nid(kctx, NID_X9_62_prime256v1)>0 && EVP_PKEY_keygen(kctx,&pk)>0) {
+            same_id = X509_new();
+            ASN1_INTEGER_set(X509_get_serialNumber(same_id), 99);
+            X509_gmtime_adj(X509_get_notBefore(same_id),0); X509_gmtime_adj(X509_get_notAfter(same_id),3600);
+            X509_set_pubkey(same_id,pk);
+            { X509_NAME *n=X509_get_subject_name(same_id);
+              X509_NAME_add_entry_by_txt(n,"CN",MBSTRING_ASC,(unsigned char*)"alice",-1,-1,0);
+              X509_NAME_add_entry_by_txt(n,"O",MBSTRING_ASC,(unsigned char*)"acme",-1,-1,0);
+              X509_set_issuer_name(same_id,n); }
+            ok = X509_sign(same_id,pk,EVP_sha256()) > 0;
+        }
+        CHECK(ok && same_id!=NULL, "make same-identity different-key cert");
+        if (ok && same_id) {
+            X509_STORE *store=X509_STORE_new(); X509_STORE_CTX *ctx=X509_STORE_CTX_new();
+            STACK_OF(X509) *untrusted=sk_X509_new_null(); sk_X509_push(untrusted,same_id);
+            X509_STORE_add_cert(store,agent);
+            X509_STORE_CTX_init(ctx,store,agent,untrusted);
+            X509_VERIFY_PARAM_set_aic_flags(X509_STORE_CTX_get0_param(ctx), AIC_VERIFY_DEFAULT);
+            CHECK(X509_verify_cert(ctx)==0, "same-identity different-key fails");
+            CHECK(X509_STORE_CTX_get_error(ctx)==X509_V_ERR_AIC_PRINCIPAL_MISMATCH,
+                  "same-identity different-key gives MISMATCH");
+            X509_STORE_CTX_free(ctx); X509_STORE_free(store); sk_X509_free(untrusted);
+        }
+        X509_free(same_id); EVP_PKEY_free(pk); EVP_PKEY_CTX_free(kctx);
     }
 
     /* tampered non-critical AIC */
