@@ -21,6 +21,9 @@ headers. Some AIC symbols are exported from libcrypto for internal linkage or
 compatibility but are not part of the supported public API unless declared in
 `<openssl/aic.h>`.
 
+Currently exported but internal (not public API): `AIC_verify_chain_ctx`,
+`AIC_cert_has_composite_spki`, `AIC_check_composite_sig_alg_match`.
+
 ## Stability
 
 This is preview ABI/API. No long-term compatibility guarantee yet.
