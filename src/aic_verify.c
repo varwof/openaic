@@ -1387,6 +1387,38 @@ static int aic_set_err(int *x509_err, int code)
     return 0;
 }
 
+static int aic_name_eq_utf8(const X509_NAME *name, int nid, const ASN1_UTF8STRING *want)
+{
+    int idx, last = -1;
+    X509_NAME_ENTRY *ne;
+    ASN1_STRING *s;
+
+    if (name == NULL || want == NULL)
+        return 0;
+    while ((idx = X509_NAME_get_index_by_NID(name, nid, last)) >= 0)
+        last = idx;
+    if (last < 0)
+        return 0;
+    ne = X509_NAME_get_entry(name, last);
+    s = ne != NULL ? X509_NAME_ENTRY_get_data(ne) : NULL;
+    if (s == NULL)
+        return 0;
+    return ASN1_STRING_length(s) == ASN1_STRING_length(want)
+        && memcmp(ASN1_STRING_get0_data(s), ASN1_STRING_get0_data(want),
+                  (size_t)ASN1_STRING_length(want)) == 0;
+}
+
+static int aic_cert_matches_principal_identity(const X509 *cert, const AIC_PRINCIPALUID *uid)
+{
+    const X509_NAME *subj;
+    if (cert == NULL || uid == NULL)
+        return 0;
+    subj = X509_get_subject_name(cert);
+    /* Convention: realm -> O (organizationName), identifier -> CN. */
+    return aic_name_eq_utf8(subj, NID_commonName, uid->identifier)
+        && aic_name_eq_utf8(subj, NID_organizationName, uid->realm);
+}
+
 static X509 *aic_find_principal(X509_STORE_CTX *ctx, STACK_OF(X509) *untrusted,
                                 const AIC_PRINCIPALUID *uid,
                                 unsigned int flags, int *x509_err)
@@ -1438,9 +1470,27 @@ static X509 *aic_find_principal(X509_STORE_CTX *ctx, STACK_OF(X509) *untrusted,
             return cand;
     }
 
-    /* Distinguish "not found" from "mismatch" by looking for candidates. */
-    if (untrusted != NULL) {
-        /* no keyhash match in provided certs */
+    /* No keyHash match. If a cert looks like the same principal identity but
+     * keyHash differs, report mismatch for clearer diagnostics. */
+    {
+        int i;
+        if (untrusted != NULL) {
+            for (i = 0; i < sk_X509_num(untrusted); i++) {
+                if (aic_cert_matches_principal_identity(sk_X509_value(untrusted, i), uid)) {
+                    aic_set_err(x509_err, X509_V_ERR_AIC_PRINCIPAL_MISMATCH);
+                    return NULL;
+                }
+            }
+        }
+        if (ctx != NULL) {
+            STACK_OF(X509) *chain = X509_STORE_CTX_get0_chain(ctx);
+            for (i = 0; chain != NULL && i < sk_X509_num(chain); i++) {
+                if (aic_cert_matches_principal_identity(sk_X509_value(chain, i), uid)) {
+                    aic_set_err(x509_err, X509_V_ERR_AIC_PRINCIPAL_MISMATCH);
+                    return NULL;
+                }
+            }
+        }
     }
     aic_set_err(x509_err, X509_V_ERR_AIC_PRINCIPAL_NOT_FOUND);
     return NULL;
