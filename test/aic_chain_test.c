@@ -344,6 +344,9 @@ int main(int argc, char **argv) {
     CHECK(aic_verify_cb(1, NULL) == 1, "aic_verify_cb passthrough ok");
     CHECK(aic_verify_cb(0, NULL) == 0, "aic_verify_cb passthrough fail");
 
+    CHECK(AIC_openaic_version() != NULL, "AIC_openaic_version not null");
+    CHECK(strstr(AIC_openaic_version(), "3.5.10") != NULL, "AIC_openaic_version contains baseline");
+
     X509_free(agent); X509_free(user); X509_free(tampered); X509_free(ca); X509_free(leaf); X509_free(crit_good); X509_free(crit_bad);
     printf("%s: %d failure(s)\n", failures == 0 ? "PASS" : "FAIL", failures);
     return failures == 0 ? 0 : 1;
