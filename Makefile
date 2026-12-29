@@ -310,6 +310,14 @@ dist-sdk: sdk-libs
 	@tar -C $(DIST_DIR)/root/usr/local -czf $(DIST_DIR)/$(DIST_NAME).tar.gz .
 	@echo ">> wrote $(DIST_DIR)/$(DIST_NAME).tar.gz"
 
+.PHONY: bench
+bench: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
+	@mkdir -p build
+	@$(CC) -o build/aic_bench test/aic_bench.c -Isrc -I$(PATCH_DIR)/include \
+		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
+		-lssl -lcrypto -Wall -Wextra -O2
+	@./build/aic_bench test/vectors/out $(ITERS)
+
 .PHONY: test-sdk
 test-sdk:
 	@rm -rf /tmp/openaic-sdk-stage

@@ -88,6 +88,8 @@ connection must run a fresh AIC verification.
   AIC, call
   `SSL_CTX_set_aic_resumption_policy(ctx, AIC_RESUMPTION_DISABLE)` on both
   sides (or otherwise disable session cache/tickets on the SSL_CTX).
+- Micro-benchmarks: `make bench` (or `make bench ITERS=1000`) reports AIC
+  verification and ML-DSA chain throughput on the current host.
 - Release gate: `make check-patch`, `make test-all`, `make test-openssl`,
   `make test-sdk`, `make test-asan`, `make test-fuzz`, and `make test-full`
   for an OpenSSL release/rebase.
