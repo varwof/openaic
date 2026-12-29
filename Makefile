@@ -273,7 +273,7 @@ sdk-libs: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
 .PHONY: install-sdk
 install-sdk: sdk-libs
 	@mkdir -p $(OPENAIC_SDK_LIBDIR) $(OPENAIC_SDK_INCDIR)/openaic $(OPENAIC_SDK_BINDIR) $(OPENAIC_SDK_PCDIR)
-	@$(MAKE) -C $(PATCH_DIR) install_sw DESTDIR=$(DESTDIR) INSTALLTOP=$(OPENAIC_SDK_PREFIX) >/tmp/openaic-install-sw.log 2>&1 || (tail -40 /tmp/openaic-install-sw.log; exit 1)
+	@$(MAKE) -C $(PATCH_DIR) install_sw DESTDIR=$(DESTDIR) INSTALLTOP=$(OPENAIC_SDK_PREFIX) LIBDIR=$(OPENAIC_LIBSUBDIR) >/tmp/openaic-install-sw.log 2>&1 || (tail -40 /tmp/openaic-install-sw.log; exit 1)
 	@cp -f lib/openaic.h lib/cjson/cJSON.h $(OPENAIC_SDK_INCDIR)/openaic/
 	@cp -f src/aick.h src/aick_jwk.h src/aick_spiffe.h src/aick_plugin.h src/aick_jwt_bridge.h src/aick_nonce_file.h src/aick_digest.h $(OPENAIC_SDK_INCDIR)/openaic/
 	@cp -f clc/clc.h clc/clc_profile.h $(OPENAIC_SDK_INCDIR)/openaic/
