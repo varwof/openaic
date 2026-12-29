@@ -1615,3 +1615,9 @@ int aic_verify_cb(int ok, X509_STORE_CTX *ctx)
     (void)ctx;
     return ok;
 }
+
+const char *AIC_openaic_version(void)
+{
+    return OPENAIC_OPENSSL_BASELINE "+aic";
+}
+
