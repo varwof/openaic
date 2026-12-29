@@ -12,7 +12,10 @@ Define an `[ aic ]` extension section that references a body section with
 
 ```ini
 [ aic ]
+# Default issuance is non-critical:
 aic = @aicbody
+# Critical issuance (only for peers known to handle critical AIC):
+# aic = critical,@aicbody
 
 [ aicbody ]
 agentId = agent-7
