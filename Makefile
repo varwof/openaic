@@ -103,9 +103,11 @@ openaic-tool: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
 		-lcrypto -lssl -lm -Wall -Wextra -O2
 	@echo ">> openaic-tool built at build/openaic-tool"
 
-$(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a: $(OPENSSL_SRC)/.git/HEAD
+$(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a: $(OPENSSL_TARBALL) $(PATCH_FILE)
 	@rm -rf $(PATCH_DIR)
-	@cp -r $(OPENSSL_SRC) $(PATCH_DIR)
+	@mkdir -p $(PATCH_DIR)
+	@tar -xzf $(OPENSSL_TARBALL) -C $(PATCH_DIR) --strip-components=1
+	@cd $(PATCH_DIR) && patch -p1 < $(CURDIR)/$(PATCH_FILE) >/dev/null
 	@cd $(PATCH_DIR) && ./Configure $(OPENSSL_CONFIGURE_ARGS) >/dev/null
 	@$(MAKE) -C $(PATCH_DIR) -j1 build_libs
 	@echo ">> OpenSSL libs ready at $(PATCH_DIR)"
