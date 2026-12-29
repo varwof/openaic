@@ -362,9 +362,10 @@ static unsigned char *b64url_decode(const char *s, size_t *outlen)
 {
     size_t n = strlen(s), i, j = 0;
     unsigned char *out;
-    int v, acc = 0, bits = 0;
+    unsigned int acc = 0;
+    int v, bits = 0;
 
-    if (outlen == NULL || n == 0)
+    if (outlen == NULL || n == 0 || n % 4 == 1)
         return NULL;
     out = OPENSSL_malloc(n / 4 * 3 + 3);
     if (out == NULL)
@@ -375,16 +376,17 @@ static unsigned char *b64url_decode(const char *s, size_t *outlen)
             OPENSSL_free(out);
             return NULL;
         }
-        acc = (acc << 6) | v;
+        acc = (acc << 6) | (unsigned int)v;
         bits += 6;
         if (bits >= 8) {
             bits -= 8;
             out[j++] = (unsigned char)((acc >> bits) & 0xff);
+            acc &= (1u << bits) - 1u;
         }
     }
     /* Base64url omits '='; a trailing 2- or 3-char group leaves 4 or 2
      * padding bits that must be zero. */
-    if (bits > 0 && ((acc & ((1 << bits) - 1)) != 0)) {
+    if (bits > 0 && ((acc & ((1u << bits) - 1u)) != 0)) {
         OPENSSL_free(out);
         return NULL;
     }

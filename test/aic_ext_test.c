@@ -346,6 +346,18 @@ int main(int argc, char **argv)
                 char *pu = AIC_principalUid_to_string(rt->principalUid);
                 CHECK(pu != NULL && strstr(pu, ":") != NULL, "principalUid string form");
                 free(pu);
+                {
+                    AIC_PRINCIPALUID *bad = AIC_principalUid_from_string(
+                        "acme:alice:AAAAA");
+                    AIC_PRINCIPALUID *good = AIC_principalUid_from_string(
+                        "acme:alice:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+                    CHECK(bad == NULL, "principalUid rejects base64url len%4==1");
+                    CHECK(good != NULL
+                          && ASN1_STRING_length(good->keyHash) == 32,
+                          "principalUid parses valid base64url keyHash");
+                    AIC_PRINCIPALUID_free(bad);
+                    AIC_PRINCIPALUID_free(good);
+                }
             }
             AIC_free(rt);
             free(der);
