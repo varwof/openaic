@@ -31,6 +31,15 @@ pkg-config --cflags --libs openaic
 - Critical AIC: verified automatically during `X509_verify_cert()` / TLS.
 - Missing AIC: fails only when `AIC_VERIFY_REQUIRE` is set.
 
+AIC-specific verify errors:
+- `X509_V_ERR_AIC_MISSING`
+- `X509_V_ERR_AIC_EXTENSION_INVALID`
+- `X509_V_ERR_AIC_PRINCIPAL_NOT_FOUND`
+- `X509_V_ERR_AIC_PRINCIPAL_MISMATCH`
+- `X509_V_ERR_AIC_DELEGATION_SIGNATURE_INVALID`
+- `X509_V_ERR_AIC_POLICY_INVALID`
+- `X509_V_ERR_AIC_REPLAY`
+
 Example:
 
 ```c

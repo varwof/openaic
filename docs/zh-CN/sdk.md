@@ -30,6 +30,15 @@ pkg-config --cflags --libs openaic
 - critical AIC：在 `X509_verify_cert()` / TLS 链验证中自动验证。
 - 缺少 AIC：仅在设置 `AIC_VERIFY_REQUIRE` 时失败。
 
+AIC 相关验证错误码：
+- `X509_V_ERR_AIC_MISSING`
+- `X509_V_ERR_AIC_EXTENSION_INVALID`
+- `X509_V_ERR_AIC_PRINCIPAL_NOT_FOUND`
+- `X509_V_ERR_AIC_PRINCIPAL_MISMATCH`
+- `X509_V_ERR_AIC_DELEGATION_SIGNATURE_INVALID`
+- `X509_V_ERR_AIC_POLICY_INVALID`
+- `X509_V_ERR_AIC_REPLAY`
+
 示例：
 
 ```c
