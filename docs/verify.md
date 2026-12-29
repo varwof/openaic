@@ -131,6 +131,9 @@ Callbacks must return trusted principal certificates.
 
 ## Nonce anti-replay
 
+`AIC_replay_set_ttl(ctx, seconds)` enables expiry-based cleanup (0 disables).
+
+
 The spec requires a 32-byte random nonce to prevent DA replay. Threat model:
 
 - Freshness is primarily guaranteed by the CA issuing a nonce challenge before
