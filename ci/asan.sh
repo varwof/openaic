@@ -59,4 +59,8 @@ $CC $SAN $INC -o "$ASAN_DIR/bin/aic_tls_test" test/aic_tls_test.c $LIB
 $CC $SAN $INC -o "$ASAN_DIR/bin/aic_pqc_tls_test" test/aic_pqc_tls_test.c $LIB
 "$ASAN_DIR/bin/aic_pqc_tls_test" test/vectors/out
 
+$CC $SAN $INC -o "$ASAN_DIR/bin/aic_cross_language_test" \
+    test/aic_cross_language_test.c lib/cjson/cJSON.c $LIB
+"$ASAN_DIR/bin/aic_cross_language_test" test/cross_language
+
 echo ">> ASan/UBSan AIC tests OK"

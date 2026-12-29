@@ -167,8 +167,22 @@ test-tls: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
 	@./build/aic_pqc_tls_test test/vectors/out
 	@echo ">> AIC TLS tests OK"
 
+.PHONY: test-cross
+test-cross: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
+	@mkdir -p build
+	@$(CC) -o build/aic_cross_language_test test/aic_cross_language_test.c \
+		lib/cjson/cJSON.c -Ilib/cjson -Isrc -I$(PATCH_DIR)/include \
+		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
+		-lcrypto -lssl -Wall -Wextra -O2
+	@./build/aic_cross_language_test test/cross_language
+	@$(CC) -o build/clc_cross_language test/clc_cross_language.c \
+		clc/clc.c clc/jcs.c lib/cjson/cJSON.c -Iclc -Ilib/cjson \
+		-Wall -Wextra -O2 -lm
+	@./build/clc_cross_language test/cross_language/clc-differential-fuzz.json
+	@echo ">> cross-language interop tests OK"
+
 .PHONY: test-all
-test-all: test-clc test-aic test-tls test-verify-jwt
+test-all: test-clc test-aic test-tls test-verify-jwt test-cross
 	@echo ">> all public openaic tests OK"
 
 .PHONY: test-openssl

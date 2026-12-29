@@ -1,0 +1,4387 @@
+{
+  "cases": [
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "bad:op",
+          "params": {
+            "flag": true,
+            "limit": [
+              5,
+              6
+            ]
+          }
+        },
+        {
+          "constraints": [
+            "varwof/constraint-v1:max_rows:5"
+          ],
+          "id": "std/database-v1:{SELECT}",
+          "params": {
+            "limit": 1.5,
+            "mode": "write",
+            "tables": "b"
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:SELECT",
+      "raw_params": "{\"flag\":true,\"limit\":[0]}"
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": null,
+      "kind": "authorize_json",
+      "op_id": "*",
+      "raw_params": "﻿{\"limit\":1}"
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_number",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "constraints": [
+            "unknown:x"
+          ],
+          "id": "std/database-v1",
+          "params": {
+            "nested": {
+              "a": 0,
+              "b": "x"
+            }
+          }
+        },
+        {
+          "id": "std/database-v1:query",
+          "params": {
+            "limit": [
+              5,
+              8
+            ]
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:SEL*",
+      "raw_params": "{\"limit\":9007199254740992}"
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_duplicate_key",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "std/database-v1:query:SELECT:extra"
+        },
+        {
+          "id": "std/database-v1:query:SELECT",
+          "params": {}
+        },
+        {
+          "id": "*",
+          "params": {
+            "flag": true,
+            "limit": 1.5
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:UPDATE",
+      "raw_params": "{\"limit\":1,\"limit\":2}"
+    },
+    {
+      "expect": {
+        "reason": "unsupported_wildcard",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "std/database-v1:query",
+          "params": {}
+        },
+        {
+          "constraints": [
+            "unknown:x"
+          ],
+          "id": "std/database-v1:query:SELECT"
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:{SELECT}",
+      "raw_params": "{\"tables\":[\"a\"],\"limit\":2}"
+    },
+    {
+      "expect": {
+        "reason": "unsupported_wildcard",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "*",
+          "params": {
+            "flag": true,
+            "limit": []
+          }
+        },
+        {
+          "id": "std/database-v1:*",
+          "params": {
+            "flag": true
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:SEL*",
+      "raw_params": ""
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_number",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "std/database-v1:query:UPDATE",
+          "params": {
+            "limit": 1.5
+          }
+        },
+        {
+          "id": "*",
+          "params": {
+            "nested": {
+              "a": 2,
+              "b": "x"
+            }
+          }
+        },
+        {
+          "constraints": [
+            "varwof/constraint-v1:time:window:09:00-17:00"
+          ],
+          "id": "bad:op"
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:*",
+      "raw_params": "﻿{\"limit\":1}"
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": null,
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:SELECT",
+      "raw_params": "123"
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": null,
+      "kind": "authorize_json",
+      "op_id": "*",
+      "raw_params": "{\"limit\":1,\"limit\":2}"
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": ""
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:*",
+      "raw_params": "{\"tables\":[\"a\"],\"limit\":2}"
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_duplicate_key",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "constraints": [
+            "varwof/constraint-v1:max_rows:9007199254740992"
+          ],
+          "id": "std/database-v1:query:SEL*",
+          "params": {}
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:SELECT:extra",
+      "raw_params": "{\"limit\":1,\"limit\":2}"
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_duplicate_key",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "std/database-v1:query:UPDATE",
+          "params": {
+            "flag": false
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:UPDATE",
+      "raw_params": "{\"limit\":1,\"limit\":2}"
+    },
+    {
+      "expect": {
+        "reason": "invalid_capability_id",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "std/database-v1:{SELECT}"
+        },
+        {
+          "id": "bad:op"
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1",
+      "raw_params": "{\"tables\":[\"a\"],\"limit\":2}"
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_number",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "std/database-v1:query:UPDATE",
+          "params": {}
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:{SELECT}",
+      "raw_params": "﻿{\"limit\":1}"
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": null,
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:*",
+      "raw_params": "{\"limit\":9007199254740992}"
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_duplicate_key",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "constraints": [
+            "varwof/constraint-v1:network:10.0.0.0/8"
+          ],
+          "id": "std/database-v1:*",
+          "params": {
+            "flag": false
+          }
+        },
+        {
+          "id": "std/database-v1:query:SEL*",
+          "params": {
+            "mode": "write",
+            "nested": {
+              "a": 1,
+              "b": "x"
+            }
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:**",
+      "raw_params": "{\"limit\":1,\"limit\":2}"
+    },
+    {
+      "expect": {
+        "reason": "unsupported_wildcard",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "std/database-v1:query:SELECT:extra",
+          "params": {
+            "flag": false
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:{SELECT}",
+      "raw_params": "{\"flag\":true,\"tables\":[]}"
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_duplicate_key",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "constraints": [
+            "varwof/constraint-v1:network:10.0.0.0/8"
+          ],
+          "id": "std/database-v1:query:SELECT:extra",
+          "params": {
+            "limit": [
+              3,
+              11
+            ]
+          }
+        },
+        {
+          "constraints": [
+            "unknown:x"
+          ],
+          "id": "bad:op",
+          "params": {
+            "mode": "write",
+            "tables": "a"
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:SELECT:extra",
+      "raw_params": "{\"limit\":1,\"limit\":2}"
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": null,
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query",
+      "raw_params": "{\"limit\":9007199254740992}"
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_number",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "constraints": [
+            "varwof/constraint-v1:time:window:09:00-17:00"
+          ],
+          "id": "std/database-v1:query:SELECT"
+        },
+        {
+          "constraints": [
+            "varwof/constraint-v1:time:window:09:00-17:00"
+          ],
+          "id": "std/database-v1:query",
+          "params": {
+            "flag": false,
+            "tables": "b"
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:*",
+      "raw_params": "123"
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_number",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "constraints": [
+            "varwof/constraint-v1:max_rows:10"
+          ],
+          "id": "std/database-v1:query:SELECT",
+          "params": {
+            "limit": [
+              2,
+              8
+            ],
+            "nested": {
+              "a": 1,
+              "b": "x"
+            },
+            "tables": "a"
+          }
+        },
+        {
+          "id": "std/database-v1:*",
+          "params": {
+            "tables": [
+              "a",
+              "b"
+            ]
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:SELECT",
+      "raw_params": "﻿{\"limit\":1}"
+    },
+    {
+      "expect": {
+        "reason": "unsupported_wildcard",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "constraints": [
+            "unknown:x"
+          ],
+          "id": "*",
+          "params": {
+            "flag": false,
+            "mode": "read"
+          }
+        },
+        {
+          "constraints": [
+            "varwof/constraint-v1:max_rows:5"
+          ],
+          "id": "std/database-v1:**",
+          "params": {}
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:{SELECT}",
+      "raw_params": "{\"flag\":false,\"mode\":\"write\"}"
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_duplicate_key",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "std/database-v1:query:SELECT:extra",
+          "params": {
+            "flag": true,
+            "nested": {
+              "a": 1,
+              "b": "x"
+            }
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "bad:op",
+      "raw_params": "{\"limit\":1,\"limit\":2}"
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": null,
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query",
+      "raw_params": "{\"limit\":9007199254740992}"
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": null,
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:SELECT:extra",
+      "raw_params": "{\"mode\":\"read\",\"tables\":\"a\"}"
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_number",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "constraints": [
+            "varwof/constraint-v1:max_rows:5"
+          ],
+          "id": "std/database-v1"
+        },
+        {
+          "id": "std/database-v1:**",
+          "params": {
+            "flag": false,
+            "nested": {
+              "a": 1,
+              "b": "x"
+            }
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:*",
+      "raw_params": "{\"limit\":9007199254740992}"
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "constraints": [
+            "varwof/constraint-v1:network:10.0.0.0/8"
+          ],
+          "id": "",
+          "params": {
+            "flag": false,
+            "nested": {
+              "a": 2
+            },
+            "tables": [
+              "a",
+              "b"
+            ]
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:UPDATE",
+      "raw_params": ""
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": null,
+      "kind": "authorize_json",
+      "op_id": "std/database-v1",
+      "raw_params": "{\"limit\":[5,8],\"nested\":{\"a\":1,\"b\":\"x\"}}"
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "*",
+          "params": {
+            "flag": false,
+            "tables": []
+          }
+        },
+        {
+          "id": "std/database-v1:{SELECT}",
+          "params": {
+            "limit": 9,
+            "tables": [
+              "a"
+            ]
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:SELECT",
+      "raw_params": "{}"
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "constraints": [
+            "varwof/constraint-v1:max_rows:10"
+          ],
+          "id": "",
+          "params": {
+            "flag": true
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:{SELECT}",
+      "raw_params": ""
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_number",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "constraints": [
+            "varwof/constraint-v1:max_rows:10"
+          ],
+          "id": "std/database-v1:**",
+          "params": {
+            "flag": false,
+            "nested": {
+              "a": 0
+            }
+          }
+        },
+        {
+          "id": "std/database-v1:query:SELECT",
+          "params": {
+            "nested": {
+              "a": 1,
+              "b": "x"
+            }
+          }
+        },
+        {
+          "constraints": [
+            "varwof/constraint-v1:max_rows:9007199254740992"
+          ],
+          "id": "bad:op",
+          "params": {}
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "bad:op",
+      "raw_params": "123"
+    },
+    {
+      "expect": {
+        "reason": "unsupported_wildcard",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "std/database-v1:*",
+          "params": {
+            "flag": false
+          }
+        },
+        {
+          "id": "std/database-v1:query:*",
+          "params": {
+            "flag": false,
+            "nested": {
+              "a": 0
+            }
+          }
+        },
+        {
+          "id": "",
+          "params": {
+            "tables": "a"
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:**",
+      "raw_params": "{\"limit\":[2],\"nested\":{\"a\":1,\"b\":\"x\"}}"
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": null,
+      "kind": "authorize_json",
+      "op_id": "bad:op",
+      "raw_params": "{\"limit\":1.5,\"nested\":{\"a\":1}}"
+    },
+    {
+      "expect": {
+        "reason": "invalid_capability_id",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "std/database-v1",
+          "params": {
+            "flag": true
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1",
+      "raw_params": "{\"tables\":[\"a\"],\"limit\":2}"
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_number",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "*",
+          "params": {
+            "flag": true,
+            "limit": 1.5
+          }
+        },
+        {
+          "constraints": [
+            "varwof/constraint-v1:max_rows:9007199254740992"
+          ],
+          "id": "std/database-v1:query:*"
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:UPDATE",
+      "raw_params": "﻿{\"limit\":1}"
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": null,
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:**",
+      "raw_params": "﻿{\"limit\":1}"
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "constraints": [
+            "unknown:x"
+          ],
+          "id": "*",
+          "params": {
+            "limit": [
+              3,
+              11
+            ],
+            "mode": "write"
+          }
+        },
+        {
+          "id": "std/database-v1",
+          "params": {
+            "flag": true,
+            "limit": [
+              5,
+              11
+            ],
+            "nested": {
+              "a": 2
+            }
+          }
+        },
+        {
+          "id": "bad:op",
+          "params": {
+            "limit": [
+              4,
+              7
+            ],
+            "mode": "read"
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:SELECT:extra",
+      "raw_params": "{\"limit\":[0],\"mode\":\"write\",\"tables\":\"a\"}"
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "",
+          "params": {
+            "flag": true,
+            "mode": "write"
+          }
+        },
+        {
+          "constraints": [
+            "varwof/constraint-v1:time:window:09:00-17:00"
+          ],
+          "id": "std/database-v1:query:SELECT",
+          "params": {
+            "limit": 1.5,
+            "nested": {
+              "a": 1,
+              "b": "x"
+            }
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:*",
+      "raw_params": "{\"mode\":\"write\"}"
+    },
+    {
+      "expect": {
+        "reason": "unsupported_wildcard",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "std/database-v1:query:SELECT"
+        },
+        {
+          "constraints": [
+            "varwof/constraint-v1:max_rows:10"
+          ],
+          "id": "std/database-v1:query:SELECT",
+          "params": {
+            "flag": false,
+            "mode": "write",
+            "nested": {
+              "a": 0
+            }
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:**",
+      "raw_params": ""
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "",
+          "params": {
+            "limit": [
+              0,
+              11
+            ],
+            "tables": "b"
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:SEL*",
+      "raw_params": "123"
+    },
+    {
+      "expect": {
+        "reason": "unsupported_wildcard",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "constraints": [
+            "varwof/constraint-v1:network:10.0.0.0/8"
+          ],
+          "id": "std/database-v1:query",
+          "params": {
+            "nested": {
+              "a": 2,
+              "b": "x"
+            },
+            "tables": [
+              "a"
+            ]
+          }
+        },
+        {
+          "id": "std/database-v1:query:SEL*",
+          "params": {
+            "mode": "read",
+            "nested": {
+              "a": 2
+            },
+            "tables": "b"
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:{SELECT}",
+      "raw_params": ""
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_number",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "constraints": [
+            "varwof/constraint-v1:network:10.0.0.0/8"
+          ],
+          "id": "std/database-v1:query:SEL*",
+          "params": {
+            "limit": 1.5,
+            "mode": "read"
+          }
+        },
+        {
+          "constraints": [
+            "varwof/constraint-v1:max_rows:5"
+          ],
+          "id": "std/database-v1:query:*"
+        },
+        {
+          "constraints": [
+            "unknown:x"
+          ],
+          "id": "std/database-v1:query:SEL*"
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:*",
+      "raw_params": "{\"limit\":9007199254740992}"
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "constraints": [
+            "varwof/constraint-v1:max_rows:5"
+          ],
+          "id": "std/database-v1:query:SEL*"
+        },
+        {
+          "id": "*",
+          "params": {
+            "nested": {
+              "a": 1
+            },
+            "tables": "b"
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:SELECT:extra",
+      "raw_params": "{}"
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_duplicate_key",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "std/database-v1:query:SELECT:extra",
+          "params": {
+            "flag": false,
+            "mode": "write"
+          }
+        },
+        {
+          "id": "std/database-v1:query:SELECT:extra",
+          "params": {
+            "nested": {
+              "a": 1
+            }
+          }
+        },
+        {
+          "id": "std/database-v1:query:*",
+          "params": {}
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:*",
+      "raw_params": "{\"limit\":1,\"limit\":2}"
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "",
+          "params": {
+            "limit": [
+              2
+            ],
+            "nested": {
+              "a": 2,
+              "b": "x"
+            }
+          }
+        },
+        {
+          "id": "std/database-v1:{SELECT}"
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:*",
+      "raw_params": ""
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_number",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "bad:op",
+          "params": {
+            "mode": "write"
+          }
+        },
+        {
+          "id": "std/database-v1:query:UPDATE"
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:**",
+      "raw_params": "﻿{\"limit\":1}"
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": null,
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:**",
+      "raw_params": ""
+    },
+    {
+      "expect": {
+        "reason": "unsupported_wildcard",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "constraints": [
+            "varwof/constraint-v1:max_rows:10"
+          ],
+          "id": "std/database-v1:**",
+          "params": {
+            "flag": true
+          }
+        },
+        {
+          "id": "std/database-v1:query:UPDATE",
+          "params": {}
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:**",
+      "raw_params": "{}"
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "",
+          "params": {
+            "mode": "write",
+            "nested": {
+              "a": 0,
+              "b": "x"
+            }
+          }
+        },
+        {
+          "constraints": [
+            "unknown:x"
+          ],
+          "id": "std/database-v1",
+          "params": {
+            "flag": true,
+            "mode": "read"
+          }
+        },
+        {
+          "id": "std/database-v1:{SELECT}",
+          "params": {
+            "tables": "a"
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:SELECT:extra",
+      "raw_params": ""
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_number",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "constraints": [
+            "varwof/constraint-v1:network:10.0.0.0/8"
+          ],
+          "id": "std/database-v1:query:*"
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:*",
+      "raw_params": "123"
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_number",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "std/database-v1:*",
+          "params": {
+            "nested": {
+              "a": 0,
+              "b": "x"
+            },
+            "tables": [
+              "a"
+            ]
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:*",
+      "raw_params": "123"
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_number",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "std/database-v1:query",
+          "params": {
+            "nested": {
+              "a": 0,
+              "b": "x"
+            }
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:UPDATE",
+      "raw_params": "﻿{\"limit\":1}"
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "std/database-v1:**",
+          "params": {
+            "mode": "write",
+            "tables": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        {
+          "id": "std/database-v1:query:SEL*",
+          "params": {
+            "flag": false,
+            "limit": [
+              1
+            ]
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:UPDATE",
+      "raw_params": ""
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": null,
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:*",
+      "raw_params": ""
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_number",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "std/database-v1:query:UPDATE"
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "*",
+      "raw_params": "﻿{\"limit\":1}"
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": null,
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:SELECT",
+      "raw_params": "﻿{\"limit\":1}"
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_number",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "constraints": [
+            "varwof/constraint-v1:time:window:09:00-17:00"
+          ],
+          "id": "std/database-v1:query:SELECT",
+          "params": {
+            "mode": "write",
+            "nested": {
+              "a": 1
+            }
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:SEL*",
+      "raw_params": "123"
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_number",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "constraints": [
+            "varwof/constraint-v1:max_rows:9007199254740992"
+          ],
+          "id": "std/database-v1:**"
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:SELECT",
+      "raw_params": "123"
+    },
+    {
+      "expect": {
+        "reason": "missing_capability_id",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "",
+          "params": {
+            "mode": "read",
+            "nested": {
+              "a": 0,
+              "b": "x"
+            }
+          }
+        },
+        {
+          "id": "std/database-v1:{SELECT}"
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "",
+      "raw_params": ""
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": null,
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:{SELECT}",
+      "raw_params": "﻿{\"limit\":1}"
+    },
+    {
+      "expect": {
+        "reason": "invalid_capability_id",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "std/database-v1:query:*",
+          "params": {
+            "tables": [
+              "a"
+            ]
+          }
+        },
+        {
+          "id": "*",
+          "params": {
+            "nested": {
+              "a": 0
+            },
+            "tables": "a"
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "bad:op",
+      "raw_params": "{\"flag\":true}"
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_number",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "constraints": [
+            "varwof/constraint-v1:time:window:09:00-17:00"
+          ],
+          "id": "std/database-v1:query",
+          "params": {
+            "flag": false,
+            "limit": [
+              2
+            ]
+          }
+        },
+        {
+          "id": "",
+          "params": {
+            "mode": "read"
+          }
+        },
+        {
+          "id": "bad:op"
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:UPDATE",
+      "raw_params": "﻿{\"limit\":1}"
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_number",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "std/database-v1:*",
+          "params": {
+            "limit": 7,
+            "mode": "write",
+            "nested": {
+              "a": 1
+            }
+          }
+        },
+        {
+          "id": "std/database-v1:{SELECT}",
+          "params": {
+            "limit": [],
+            "mode": "read"
+          }
+        },
+        {
+          "id": "bad:op",
+          "params": {
+            "mode": "write",
+            "nested": {
+              "a": 2
+            },
+            "tables": [
+              "a",
+              "b"
+            ]
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:*",
+      "raw_params": "﻿{\"limit\":1}"
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "std/database-v1:query:SELECT:extra"
+        },
+        {
+          "id": "std/database-v1:{SELECT}",
+          "params": {
+            "flag": true
+          }
+        },
+        {
+          "constraints": [
+            "varwof/constraint-v1:max_rows:5"
+          ],
+          "id": "std/database-v1:query:UPDATE",
+          "params": {}
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query",
+      "raw_params": "{\"tables\":[\"a\"],\"limit\":2}"
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": null,
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:UPDATE",
+      "raw_params": "{}"
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "std/database-v1:query:UPDATE",
+          "params": {
+            "flag": true,
+            "tables": "a"
+          }
+        },
+        {
+          "constraints": [
+            "varwof/constraint-v1:max_rows:9007199254740992"
+          ],
+          "id": "std/database-v1",
+          "params": {
+            "limit": 2
+          }
+        },
+        {
+          "constraints": [
+            "varwof/constraint-v1:time:window:09:00-17:00"
+          ],
+          "id": "std/database-v1:query",
+          "params": {
+            "flag": true,
+            "tables": "a"
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:SELECT:extra",
+      "raw_params": ""
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "constraints": [
+            "unknown:x"
+          ],
+          "id": "*",
+          "params": {
+            "limit": 5,
+            "mode": "read"
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:UPDATE",
+      "raw_params": ""
+    },
+    {
+      "expect": {
+        "reason": "unsupported_wildcard",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "std/database-v1:query",
+          "params": {
+            "limit": [],
+            "mode": "write"
+          }
+        },
+        {
+          "id": "std/database-v1",
+          "params": {}
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:*",
+      "raw_params": "{\"tables\":\"a\"}"
+    },
+    {
+      "expect": {
+        "reason": "unsupported_wildcard",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "std/database-v1:query:SELECT:extra",
+          "params": {
+            "mode": "write"
+          }
+        },
+        {
+          "id": "std/database-v1:query:SELECT",
+          "params": {
+            "mode": "read",
+            "tables": "b"
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:*",
+      "raw_params": "{\"flag\":false,\"tables\":\"b\"}"
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": null,
+      "kind": "authorize_json",
+      "op_id": "*",
+      "raw_params": "{\"limit\":1,\"limit\":2}"
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": null,
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:SELECT:extra",
+      "raw_params": "123"
+    },
+    {
+      "expect": {
+        "reason": "unsupported_wildcard",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "*"
+        },
+        {
+          "constraints": [
+            "unknown:x"
+          ],
+          "id": "std/database-v1:**",
+          "params": {
+            "limit": 7,
+            "nested": {
+              "a": 1
+            }
+          }
+        },
+        {
+          "id": "*"
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:**",
+      "raw_params": "{\"tables\":[\"a\"],\"limit\":2}"
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_duplicate_key",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "constraints": [
+            "varwof/constraint-v1:network:10.0.0.0/8"
+          ],
+          "id": "std/database-v1:query:UPDATE",
+          "params": {
+            "limit": [
+              1
+            ],
+            "mode": "write",
+            "nested": {
+              "a": 0,
+              "b": "x"
+            }
+          }
+        },
+        {
+          "id": "std/database-v1:query:SELECT",
+          "params": {
+            "mode": "read",
+            "nested": {
+              "a": 0,
+              "b": "x"
+            },
+            "tables": "b"
+          }
+        },
+        {
+          "id": "",
+          "params": {
+            "limit": [],
+            "tables": "b"
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query",
+      "raw_params": "{\"limit\":1,\"limit\":2}"
+    },
+    {
+      "expect": {
+        "reason": "capability_not_authorized",
+        "verdict": "deny"
+      },
+      "grants": null,
+      "kind": "authorize_json",
+      "op_id": "",
+      "raw_params": "{\"tables\":[\"a\"]}"
+    },
+    {
+      "expect": {
+        "reason": "empty_bound_denies_class",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "*",
+          "params": {
+            "nested": {
+              "a": 1,
+              "b": "x"
+            }
+          }
+        },
+        {
+          "constraints": [
+            "varwof/constraint-v1:max_rows:5"
+          ],
+          "id": "std/database-v1:query:SELECT:extra",
+          "params": {
+            "limit": [],
+            "nested": {
+              "a": 2
+            },
+            "tables": []
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:SELECT:extra",
+      "raw_params": "{\"limit\":[],\"mode\":\"read\",\"tables\":[]}"
+    },
+    {
+      "expect": {
+        "reason": "unsupported_wildcard",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "bad:op",
+          "params": {
+            "limit": [
+              0
+            ],
+            "nested": {
+              "a": 2,
+              "b": "x"
+            },
+            "tables": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        {
+          "id": "std/database-v1",
+          "params": {
+            "mode": "read",
+            "nested": {
+              "a": 1,
+              "b": "x"
+            }
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:{SELECT}",
+      "raw_params": "{}"
+    },
+    {
+      "expect": {
+        "reason": "params_missing",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "std/database-v1:query:*",
+          "params": {
+            "flag": true,
+            "mode": "read"
+          }
+        },
+        {
+          "id": "std/database-v1:query:SELECT:extra"
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:SELECT",
+      "raw_params": "{\"flag\":false}"
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_number",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "constraints": [
+            "unknown:x"
+          ],
+          "id": "std/database-v1:*",
+          "params": {
+            "limit": 1.5,
+            "mode": "write",
+            "nested": {
+              "a": 2,
+              "b": "x"
+            }
+          }
+        },
+        {
+          "id": "std/database-v1:query",
+          "params": {
+            "nested": {
+              "a": 2,
+              "b": "x"
+            }
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:**",
+      "raw_params": "﻿{\"limit\":1}"
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_number",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "std/database-v1",
+          "params": {
+            "limit": 1.5
+          }
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:SELECT",
+      "raw_params": "﻿{\"limit\":1}"
+    },
+    {
+      "expect": {
+        "reason": "invalid_params_number",
+        "verdict": "deny"
+      },
+      "grants": [
+        {
+          "id": "std/database-v1"
+        },
+        {
+          "id": "std/database-v1:*",
+          "params": {
+            "limit": [
+              1,
+              6
+            ],
+            "tables": []
+          }
+        },
+        {
+          "constraints": [
+            "varwof/constraint-v1:network:10.0.0.0/8"
+          ],
+          "id": "std/database-v1:*",
+          "params": {}
+        }
+      ],
+      "kind": "authorize_json",
+      "op_id": "std/database-v1:query:SEL*",
+      "raw_params": "﻿{\"limit\":1}"
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "id": "std/database-v1:**",
+        "params": {}
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1",
+        "params": {
+          "limit": []
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "invalid_capability_id"
+      },
+      "grant": {
+        "id": "std/database-v1"
+      },
+      "kind": "entails",
+      "op": {
+        "id": "",
+        "params": {
+          "flag": true,
+          "mode": "write"
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "literal_mismatch"
+      },
+      "grant": {
+        "id": "std/database-v1:query:UPDATE"
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:query:SELECT:extra",
+        "params": {
+          "flag": false,
+          "limit": [
+            2,
+            6
+          ],
+          "tables": "b"
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "id": "std/database-v1:query:SEL*",
+        "params": {
+          "nested": {
+            "a": 1,
+            "b": "x"
+          },
+          "tables": [
+            "a"
+          ]
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "bad:op",
+        "params": {
+          "nested": {
+            "a": 2,
+            "b": "x"
+          }
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "literal_mismatch"
+      },
+      "grant": {
+        "id": "std/database-v1:query",
+        "params": {
+          "limit": []
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:query:UPDATE",
+        "params": {
+          "flag": true,
+          "limit": 1,
+          "nested": {
+            "a": 2
+          }
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "invalid_capability_id"
+      },
+      "grant": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:10"
+        ],
+        "id": "std/database-v1:query:SELECT:extra",
+        "params": {
+          "flag": false
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "bad:op",
+        "params": {
+          "flag": false,
+          "limit": 1.5,
+          "nested": {
+            "a": 1,
+            "b": "x"
+          }
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:5"
+        ],
+        "id": "std/database-v1:query",
+        "params": {}
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:query:SEL*",
+        "params": {
+          "limit": [],
+          "mode": "write"
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:9007199254740992"
+        ],
+        "id": "std/database-v1:query:UPDATE",
+        "params": {
+          "limit": []
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:query:SEL*",
+        "params": {
+          "nested": {
+            "a": 0,
+            "b": "x"
+          }
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "constraints": [
+          "varwof/constraint-v1:time:window:09:00-17:00"
+        ],
+        "id": "std/database-v1:query:UPDATE",
+        "params": {
+          "limit": [
+            0,
+            7
+          ]
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:**",
+        "params": {
+          "mode": "write"
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "id": "std/database-v1:{SELECT}",
+        "params": {
+          "limit": 7,
+          "tables": "a"
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:query",
+        "params": {
+          "limit": [
+            0
+          ],
+          "tables": "b"
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "invalid_capability_id"
+      },
+      "grant": {
+        "id": "std/database-v1",
+        "params": {
+          "nested": {
+            "a": 1,
+            "b": "x"
+          },
+          "tables": [
+            "a",
+            "b"
+          ]
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:query:SELECT",
+        "params": {}
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "id": "std/database-v1:query",
+        "params": {}
+      },
+      "kind": "entails",
+      "op": {
+        "id": "*",
+        "params": {}
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "literal_mismatch"
+      },
+      "grant": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:5"
+        ],
+        "id": "std/database-v1:query:SELECT",
+        "params": {
+          "nested": {
+            "a": 0
+          },
+          "tables": []
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:query",
+        "params": {
+          "tables": "a"
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "id": "*"
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:query:SELECT:extra",
+        "params": {
+          "limit": 4,
+          "tables": [
+            "a"
+          ]
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:9007199254740992"
+        ],
+        "id": "std/database-v1:*"
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:query:UPDATE",
+        "params": {
+          "flag": false,
+          "nested": {
+            "a": 0
+          }
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "constraints": [
+          "varwof/constraint-v1:network:10.0.0.0/8"
+        ],
+        "id": "std/database-v1:**",
+        "params": {}
+      },
+      "kind": "entails",
+      "op": {
+        "id": "bad:op",
+        "params": {
+          "mode": "read",
+          "tables": "a"
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "invalid_capability_id"
+      },
+      "grant": {
+        "id": "std/database-v1:query",
+        "params": {
+          "tables": [
+            "a",
+            "b"
+          ]
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1",
+        "params": {
+          "nested": {
+            "a": 0
+          }
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "constraints": [
+          "varwof/constraint-v1:network:10.0.0.0/8"
+        ],
+        "id": "std/database-v1:query:SELECT",
+        "params": {
+          "tables": "b"
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:{SELECT}",
+        "params": {
+          "flag": true,
+          "mode": "write",
+          "tables": "b"
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "invalid_capability_id"
+      },
+      "grant": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:9007199254740992"
+        ],
+        "id": "bad:op",
+        "params": {
+          "flag": false,
+          "limit": 1.5
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "*",
+        "params": {
+          "limit": [],
+          "nested": {
+            "a": 2,
+            "b": "x"
+          }
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "id": "std/database-v1:query:SELECT"
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:**",
+        "params": {
+          "flag": true,
+          "mode": "read",
+          "nested": {
+            "a": 0,
+            "b": "x"
+          }
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "id": "std/database-v1:query",
+        "params": {
+          "limit": 7,
+          "mode": "read"
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:{SELECT}",
+        "params": {
+          "flag": true
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "literal_mismatch"
+      },
+      "grant": {
+        "id": "std/database-v1:query:UPDATE",
+        "params": {
+          "mode": "read"
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:query:SELECT",
+        "params": {
+          "mode": "write"
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "id": "std/database-v1:query:SEL*"
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:query:*",
+        "params": {
+          "flag": true,
+          "limit": [
+            1
+          ]
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "missing_capability_id"
+      },
+      "grant": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:10"
+        ],
+        "id": "",
+        "params": {
+          "flag": true,
+          "nested": {
+            "a": 0,
+            "b": "x"
+          }
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:*"
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "invalid_capability_id"
+      },
+      "grant": {
+        "id": "bad:op",
+        "params": {}
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:query:UPDATE"
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "missing_capability_id"
+      },
+      "grant": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:5"
+        ],
+        "id": ""
+      },
+      "kind": "entails",
+      "op": {
+        "id": "bad:op"
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "invalid_capability_id"
+      },
+      "grant": {
+        "id": "bad:op",
+        "params": {
+          "flag": false,
+          "tables": [
+            "a"
+          ]
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:query:SELECT",
+        "params": {
+          "limit": 10,
+          "mode": "write"
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "id": "*",
+        "params": {
+          "flag": true,
+          "limit": 12
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:query:UPDATE"
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "id": "std/database-v1:query:SELECT",
+        "params": {
+          "limit": [
+            2
+          ],
+          "tables": []
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:**",
+        "params": {
+          "flag": true,
+          "mode": "write"
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "literal_mismatch"
+      },
+      "grant": {
+        "id": "std/database-v1:query:SELECT:extra",
+        "params": {
+          "nested": {
+            "a": 1
+          }
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:query:*",
+        "params": {
+          "mode": "write",
+          "nested": {
+            "a": 2
+          },
+          "tables": "a"
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "literal_mismatch"
+      },
+      "grant": {
+        "id": "std/database-v1:query:SELECT:extra",
+        "params": {}
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:query"
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "id": "std/database-v1:**",
+        "params": {
+          "flag": false
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "*"
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "missing_capability_id"
+      },
+      "grant": {
+        "id": ""
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:query:UPDATE"
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "missing_capability_id"
+      },
+      "grant": {
+        "id": "std/database-v1:query",
+        "params": {
+          "tables": [
+            "a",
+            "b"
+          ]
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "",
+        "params": {
+          "flag": true,
+          "limit": []
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "literal_mismatch"
+      },
+      "grant": {
+        "id": "std/database-v1:query",
+        "params": {}
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:query:UPDATE",
+        "params": {
+          "nested": {
+            "a": 0,
+            "b": "x"
+          },
+          "tables": [
+            "a"
+          ]
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "constraints": [
+          "varwof/constraint-v1:time:window:09:00-17:00"
+        ],
+        "id": "std/database-v1:query:SELECT"
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:query:SEL*",
+        "params": {
+          "nested": {
+            "a": 0,
+            "b": "x"
+          }
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "id": "std/database-v1:query:SEL*",
+        "params": {
+          "flag": true
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:query:SEL*"
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "invalid_capability_id"
+      },
+      "grant": {
+        "id": "std/database-v1",
+        "params": {}
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1",
+        "params": {
+          "flag": false
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "id": "std/database-v1:*",
+        "params": {
+          "tables": [
+            "a",
+            "b"
+          ]
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:*"
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:9007199254740992"
+        ],
+        "id": "std/database-v1:query:SELECT",
+        "params": {
+          "tables": "b"
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:**",
+        "params": {}
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "invalid_capability_id"
+      },
+      "grant": {
+        "id": "std/database-v1:query:SELECT:extra",
+        "params": {}
+      },
+      "kind": "entails",
+      "op": {
+        "id": "bad:op",
+        "params": {
+          "limit": [],
+          "tables": "a"
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "id": "std/database-v1:*",
+        "params": {
+          "mode": "read"
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:query:SELECT",
+        "params": {
+          "mode": "read",
+          "tables": "b"
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "invalid_capability_id"
+      },
+      "grant": {
+        "constraints": [
+          "varwof/constraint-v1:network:10.0.0.0/8"
+        ],
+        "id": "std/database-v1:query:UPDATE",
+        "params": {
+          "tables": [
+            "a"
+          ]
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1",
+        "params": {}
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "invalid_capability_id"
+      },
+      "grant": {
+        "id": "std/database-v1"
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:**"
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:9007199254740992"
+        ],
+        "id": "std/database-v1:{SELECT}",
+        "params": {
+          "flag": false,
+          "limit": 1.5,
+          "nested": {
+            "a": 1,
+            "b": "x"
+          }
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:query:UPDATE",
+        "params": {}
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "constraints": [
+          "varwof/constraint-v1:time:window:09:00-17:00"
+        ],
+        "id": "std/database-v1:{SELECT}",
+        "params": {
+          "limit": [
+            3,
+            7
+          ]
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:query",
+        "params": {}
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "invalid_capability_id"
+      },
+      "grant": {
+        "constraints": [
+          "varwof/constraint-v1:network:10.0.0.0/8"
+        ],
+        "id": "std/database-v1:query:SELECT:extra"
+      },
+      "kind": "entails",
+      "op": {
+        "id": "bad:op",
+        "params": {
+          "mode": "write"
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "id": "std/database-v1:{SELECT}"
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:query:*"
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "id": "std/database-v1:{SELECT}"
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:query:*",
+        "params": {
+          "nested": {
+            "a": 2,
+            "b": "x"
+          },
+          "tables": []
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "id": "*",
+        "params": {
+          "limit": []
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:{SELECT}",
+        "params": {
+          "limit": [
+            1
+          ],
+          "tables": "a"
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "id": "std/database-v1:{SELECT}"
+      },
+      "kind": "entails",
+      "op": {
+        "id": "*",
+        "params": {}
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "constraints": [
+          "varwof/constraint-v1:time:window:09:00-17:00"
+        ],
+        "id": "std/database-v1:**",
+        "params": {
+          "mode": "read",
+          "nested": {
+            "a": 2
+          }
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "*",
+        "params": {
+          "limit": [],
+          "nested": {
+            "a": 2,
+            "b": "x"
+          }
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:5"
+        ],
+        "id": "std/database-v1:**"
+      },
+      "kind": "entails",
+      "op": {
+        "id": ""
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "invalid_capability_id"
+      },
+      "grant": {
+        "id": "std/database-v1"
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:query:SEL*",
+        "params": {
+          "limit": 1.5,
+          "tables": "a"
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "literal_mismatch"
+      },
+      "grant": {
+        "constraints": [
+          "varwof/constraint-v1:time:window:09:00-17:00"
+        ],
+        "id": "std/database-v1:query:SELECT:extra"
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:query:SELECT",
+        "params": {
+          "flag": true
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:9007199254740992"
+        ],
+        "id": "std/database-v1:query:*",
+        "params": {
+          "tables": [
+            "a"
+          ]
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:**",
+        "params": {}
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "invalid_capability_id"
+      },
+      "grant": {
+        "id": "std/database-v1:query:*",
+        "params": {
+          "limit": 1,
+          "mode": "write",
+          "tables": []
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "bad:op",
+        "params": {
+          "mode": "read"
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "id": "std/database-v1:query:SEL*",
+        "params": {
+          "limit": [
+            1
+          ],
+          "nested": {
+            "a": 2,
+            "b": "x"
+          }
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:{SELECT}",
+        "params": {
+          "mode": "write"
+        }
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "id": "std/database-v1:query:UPDATE",
+        "params": {
+          "tables": [
+            "a",
+            "b"
+          ]
+        }
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:{SELECT}"
+      }
+    },
+    {
+      "expect": {
+        "entails": false,
+        "reason": "unsupported_wildcard"
+      },
+      "grant": {
+        "id": "std/database-v1:{SELECT}",
+        "params": {}
+      },
+      "kind": "entails",
+      "op": {
+        "id": "std/database-v1:**",
+        "params": {
+          "limit": [
+            0
+          ],
+          "nested": {
+            "a": 0,
+            "b": "x"
+          }
+        }
+      }
+    },
+    {
+      "child": {
+        "constraints": [
+          "varwof/constraint-v1:time:window:09:00-17:00"
+        ],
+        "id": "std/database-v1:query:SEL*",
+        "params": {}
+      },
+      "expect": {
+        "contains": false,
+        "reason": "invalid_capability_id"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1"
+      }
+    },
+    {
+      "child": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:10"
+        ],
+        "id": "std/database-v1:query:SEL*"
+      },
+      "expect": {
+        "contains": false,
+        "reason": "unsupported_wildcard"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1:query:*",
+        "params": {}
+      }
+    },
+    {
+      "child": {
+        "id": "std/database-v1:{SELECT}"
+      },
+      "expect": {
+        "contains": false,
+        "reason": "unsupported_wildcard"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1:**",
+        "params": {
+          "flag": true,
+          "tables": [
+            "a"
+          ]
+        }
+      }
+    },
+    {
+      "child": {
+        "id": "std/database-v1",
+        "params": {
+          "flag": false
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "invalid_capability_id"
+      },
+      "kind": "contains",
+      "parent": {
+        "constraints": [
+          "varwof/constraint-v1:time:window:09:00-17:00"
+        ],
+        "id": "std/database-v1:query",
+        "params": {
+          "tables": "a"
+        }
+      }
+    },
+    {
+      "child": {
+        "constraints": [
+          "unknown:x"
+        ],
+        "id": "std/database-v1:*"
+      },
+      "expect": {
+        "contains": false,
+        "reason": "invalid_capability_id"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1",
+        "params": {
+          "mode": "write",
+          "nested": {
+            "a": 0,
+            "b": "x"
+          }
+        }
+      }
+    },
+    {
+      "child": {
+        "id": "std/database-v1:**",
+        "params": {
+          "flag": false,
+          "limit": [],
+          "mode": "write"
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "missing_capability_id"
+      },
+      "kind": "contains",
+      "parent": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:5"
+        ],
+        "id": "",
+        "params": {
+          "flag": true,
+          "tables": [
+            "a"
+          ]
+        }
+      }
+    },
+    {
+      "child": {
+        "id": "std/database-v1:query",
+        "params": {
+          "nested": {
+            "a": 1
+          }
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "child_exceeds_parent"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1:query:UPDATE"
+      }
+    },
+    {
+      "child": {
+        "id": "",
+        "params": {
+          "limit": [
+            2
+          ]
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "missing_capability_id"
+      },
+      "kind": "contains",
+      "parent": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:10"
+        ],
+        "id": "std/database-v1:query",
+        "params": {}
+      }
+    },
+    {
+      "child": {
+        "id": "std/database-v1:query"
+      },
+      "expect": {
+        "contains": false,
+        "reason": "unsupported_wildcard"
+      },
+      "kind": "contains",
+      "parent": {
+        "constraints": [
+          "varwof/constraint-v1:time:window:09:00-17:00"
+        ],
+        "id": "std/database-v1:query:SEL*",
+        "params": {
+          "flag": false,
+          "nested": {
+            "a": 2
+          },
+          "tables": [
+            "a",
+            "b"
+          ]
+        }
+      }
+    },
+    {
+      "child": {
+        "id": "std/database-v1:query",
+        "params": {
+          "limit": [
+            2
+          ],
+          "nested": {
+            "a": 2,
+            "b": "x"
+          }
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "unsupported_wildcard"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1:*",
+        "params": {
+          "flag": false,
+          "tables": [
+            "a"
+          ]
+        }
+      }
+    },
+    {
+      "child": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:9007199254740992"
+        ],
+        "id": "std/database-v1:*"
+      },
+      "expect": {
+        "contains": false,
+        "reason": "invalid_capability_id"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "bad:op",
+        "params": {
+          "limit": [],
+          "mode": "write",
+          "nested": {
+            "a": 0
+          }
+        }
+      }
+    },
+    {
+      "child": {
+        "constraints": [
+          "unknown:x"
+        ],
+        "id": "",
+        "params": {
+          "nested": {
+            "a": 0,
+            "b": "x"
+          }
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "invalid_capability_id"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "bad:op"
+      }
+    },
+    {
+      "child": {
+        "id": "std/database-v1:query:UPDATE",
+        "params": {}
+      },
+      "expect": {
+        "contains": false,
+        "reason": "invalid_capability_id"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "bad:op",
+        "params": {
+          "mode": "write",
+          "nested": {
+            "a": 0,
+            "b": "x"
+          },
+          "tables": []
+        }
+      }
+    },
+    {
+      "child": {
+        "constraints": [
+          "unknown:x"
+        ],
+        "id": "std/database-v1:query:*"
+      },
+      "expect": {
+        "contains": false,
+        "reason": "child_exceeds_parent"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1:query:SELECT"
+      }
+    },
+    {
+      "child": {
+        "id": "std/database-v1"
+      },
+      "expect": {
+        "contains": false,
+        "reason": "unsupported_wildcard"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1:*",
+        "params": {
+          "flag": false,
+          "mode": "write",
+          "nested": {
+            "a": 1,
+            "b": "x"
+          }
+        }
+      }
+    },
+    {
+      "child": {
+        "id": "bad:op",
+        "params": {
+          "mode": "read"
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "invalid_capability_id"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1",
+        "params": {
+          "mode": "write",
+          "tables": []
+        }
+      }
+    },
+    {
+      "child": {
+        "constraints": [
+          "unknown:x"
+        ],
+        "id": "std/database-v1",
+        "params": {
+          "limit": [
+            3,
+            8
+          ],
+          "tables": [
+            "a",
+            "b"
+          ]
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "invalid_capability_id"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1:query:*",
+        "params": {
+          "mode": "write",
+          "tables": [
+            "a"
+          ]
+        }
+      }
+    },
+    {
+      "child": {
+        "constraints": [
+          "varwof/constraint-v1:time:window:09:00-17:00"
+        ],
+        "id": "*",
+        "params": {
+          "limit": 0,
+          "nested": {
+            "a": 0,
+            "b": "x"
+          }
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "invalid_capability_id"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1",
+        "params": {
+          "tables": "b"
+        }
+      }
+    },
+    {
+      "child": {
+        "id": "std/database-v1:**",
+        "params": {
+          "mode": "read"
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "invalid_capability_id"
+      },
+      "kind": "contains",
+      "parent": {
+        "constraints": [
+          "varwof/constraint-v1:time:window:09:00-17:00"
+        ],
+        "id": "bad:op",
+        "params": {
+          "tables": "a"
+        }
+      }
+    },
+    {
+      "child": {
+        "id": "",
+        "params": {
+          "flag": false,
+          "mode": "write"
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "missing_capability_id"
+      },
+      "kind": "contains",
+      "parent": {
+        "constraints": [
+          "varwof/constraint-v1:network:10.0.0.0/8"
+        ],
+        "id": "std/database-v1:query",
+        "params": {
+          "flag": false,
+          "nested": {
+            "a": 1,
+            "b": "x"
+          }
+        }
+      }
+    },
+    {
+      "child": {
+        "id": "std/database-v1:{SELECT}",
+        "params": {
+          "flag": true
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "unsupported_wildcard"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1:query:*"
+      }
+    },
+    {
+      "child": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:9007199254740992"
+        ],
+        "id": "std/database-v1:query:UPDATE",
+        "params": {
+          "nested": {
+            "a": 2
+          }
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "unsupported_wildcard"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1:query:SEL*",
+        "params": {
+          "flag": true
+        }
+      }
+    },
+    {
+      "child": {
+        "id": "std/database-v1:query:SELECT"
+      },
+      "expect": {
+        "contains": false,
+        "reason": "child_exceeds_parent"
+      },
+      "kind": "contains",
+      "parent": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:9007199254740992"
+        ],
+        "id": "std/database-v1:query:SELECT:extra"
+      }
+    },
+    {
+      "child": {
+        "id": "std/database-v1:query"
+      },
+      "expect": {
+        "contains": false,
+        "reason": "missing_capability_id"
+      },
+      "kind": "contains",
+      "parent": {
+        "constraints": [
+          "unknown:x"
+        ],
+        "id": ""
+      }
+    },
+    {
+      "child": {
+        "id": "std/database-v1:query:SELECT:extra",
+        "params": {}
+      },
+      "expect": {
+        "contains": false,
+        "reason": "invalid_capability_id"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "bad:op",
+        "params": {
+          "limit": []
+        }
+      }
+    },
+    {
+      "child": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:9007199254740992"
+        ],
+        "id": "std/database-v1:query:*"
+      },
+      "expect": {
+        "contains": false,
+        "reason": "unsupported_wildcard"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1:query:SEL*",
+        "params": {
+          "nested": {
+            "a": 0
+          }
+        }
+      }
+    },
+    {
+      "child": {
+        "id": "std/database-v1:query:SELECT:extra",
+        "params": {}
+      },
+      "expect": {
+        "contains": false,
+        "reason": "params_not_narrower"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1:query:SELECT:extra",
+        "params": {
+          "limit": [],
+          "mode": "write"
+        }
+      }
+    },
+    {
+      "child": {
+        "id": "*"
+      },
+      "expect": {
+        "contains": false,
+        "reason": "unsupported_wildcard"
+      },
+      "kind": "contains",
+      "parent": {
+        "constraints": [
+          "varwof/constraint-v1:time:window:09:00-17:00"
+        ],
+        "id": "std/database-v1:query:UPDATE",
+        "params": {
+          "mode": "write",
+          "tables": "b"
+        }
+      }
+    },
+    {
+      "child": {
+        "constraints": [
+          "varwof/constraint-v1:network:10.0.0.0/8"
+        ],
+        "id": "std/database-v1:{SELECT}",
+        "params": {
+          "limit": [
+            1
+          ],
+          "mode": "write"
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "invalid_capability_id"
+      },
+      "kind": "contains",
+      "parent": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:9007199254740992"
+        ],
+        "id": "bad:op",
+        "params": {
+          "nested": {
+            "a": 2,
+            "b": "x"
+          },
+          "tables": [
+            "a"
+          ]
+        }
+      }
+    },
+    {
+      "child": {
+        "id": "std/database-v1",
+        "params": {
+          "limit": 1.5,
+          "nested": {
+            "a": 1,
+            "b": "x"
+          }
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "invalid_capability_id"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "bad:op"
+      }
+    },
+    {
+      "child": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:9007199254740992"
+        ],
+        "id": "std/database-v1:query:SELECT:extra",
+        "params": {
+          "limit": [
+            3,
+            6
+          ],
+          "mode": "read"
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "invalid_capability_id"
+      },
+      "kind": "contains",
+      "parent": {
+        "constraints": [
+          "varwof/constraint-v1:time:window:09:00-17:00"
+        ],
+        "id": "std/database-v1",
+        "params": {
+          "flag": false,
+          "limit": [
+            0
+          ],
+          "nested": {
+            "a": 0
+          }
+        }
+      }
+    },
+    {
+      "child": {
+        "constraints": [
+          "varwof/constraint-v1:time:window:09:00-17:00"
+        ],
+        "id": "std/database-v1:*"
+      },
+      "expect": {
+        "contains": false,
+        "reason": "unsupported_wildcard"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1:*"
+      }
+    },
+    {
+      "child": {
+        "constraints": [
+          "varwof/constraint-v1:network:10.0.0.0/8"
+        ],
+        "id": "bad:op",
+        "params": {
+          "limit": [
+            2
+          ],
+          "mode": "read",
+          "tables": "a"
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "invalid_capability_id"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1:query:SELECT",
+        "params": {
+          "mode": "write",
+          "nested": {
+            "a": 2
+          }
+        }
+      }
+    },
+    {
+      "child": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:10"
+        ],
+        "id": "std/database-v1:{SELECT}",
+        "params": {
+          "tables": "a"
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "unsupported_wildcard"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1:query:SELECT"
+      }
+    },
+    {
+      "child": {
+        "id": "std/database-v1:query:*",
+        "params": {}
+      },
+      "expect": {
+        "contains": false,
+        "reason": "unsupported_wildcard"
+      },
+      "kind": "contains",
+      "parent": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:9007199254740992"
+        ],
+        "id": "std/database-v1:{SELECT}",
+        "params": {
+          "flag": false,
+          "nested": {
+            "a": 2
+          }
+        }
+      }
+    },
+    {
+      "child": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:9007199254740992"
+        ],
+        "id": "bad:op"
+      },
+      "expect": {
+        "contains": false,
+        "reason": "missing_capability_id"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": ""
+      }
+    },
+    {
+      "child": {
+        "constraints": [
+          "varwof/constraint-v1:time:window:09:00-17:00"
+        ],
+        "id": "std/database-v1:**"
+      },
+      "expect": {
+        "contains": false,
+        "reason": "unsupported_wildcard"
+      },
+      "kind": "contains",
+      "parent": {
+        "constraints": [
+          "unknown:x"
+        ],
+        "id": "std/database-v1:{SELECT}",
+        "params": {
+          "flag": false,
+          "mode": "read",
+          "nested": {
+            "a": 0
+          }
+        }
+      }
+    },
+    {
+      "child": {
+        "constraints": [
+          "unknown:x"
+        ],
+        "id": "std/database-v1:query"
+      },
+      "expect": {
+        "contains": false,
+        "reason": "unsupported_wildcard"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "*",
+        "params": {
+          "limit": 1.5,
+          "nested": {
+            "a": 1
+          }
+        }
+      }
+    },
+    {
+      "child": {
+        "id": "std/database-v1:query:SEL*",
+        "params": {
+          "flag": true,
+          "limit": 1.5
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "unsupported_wildcard"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1:query:SELECT",
+        "params": {
+          "tables": [
+            "a",
+            "b"
+          ]
+        }
+      }
+    },
+    {
+      "child": {
+        "id": "std/database-v1:query:UPDATE",
+        "params": {
+          "flag": true,
+          "mode": "read"
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "unsupported_wildcard"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1:{SELECT}",
+        "params": {}
+      }
+    },
+    {
+      "child": {
+        "id": "std/database-v1:query:UPDATE",
+        "params": {
+          "tables": []
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "invalid_capability_id"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "bad:op",
+        "params": {}
+      }
+    },
+    {
+      "child": {
+        "id": "std/database-v1",
+        "params": {
+          "mode": "read"
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "invalid_capability_id"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1:query:*"
+      }
+    },
+    {
+      "child": {
+        "id": "std/database-v1:query:SEL*",
+        "params": {
+          "limit": 1.5
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "missing_capability_id"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": ""
+      }
+    },
+    {
+      "child": {
+        "id": ""
+      },
+      "expect": {
+        "contains": false,
+        "reason": "unsupported_wildcard"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1:**"
+      }
+    },
+    {
+      "child": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:5"
+        ],
+        "id": "std/database-v1:query:SELECT:extra",
+        "params": {
+          "limit": 1.5,
+          "nested": {
+            "a": 0,
+            "b": "x"
+          },
+          "tables": "a"
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "invalid_capability_id"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "bad:op",
+        "params": {
+          "flag": false,
+          "mode": "read",
+          "nested": {
+            "a": 2,
+            "b": "x"
+          }
+        }
+      }
+    },
+    {
+      "child": {
+        "id": "*",
+        "params": {
+          "flag": true,
+          "limit": [
+            1,
+            11
+          ]
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "unsupported_wildcard"
+      },
+      "kind": "contains",
+      "parent": {
+        "constraints": [
+          "varwof/constraint-v1:network:10.0.0.0/8"
+        ],
+        "id": "std/database-v1:**",
+        "params": {
+          "nested": {
+            "a": 2,
+            "b": "x"
+          }
+        }
+      }
+    },
+    {
+      "child": {
+        "id": "std/database-v1:query:*",
+        "params": {
+          "nested": {
+            "a": 2
+          },
+          "tables": "a"
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "unsupported_wildcard"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "*"
+      }
+    },
+    {
+      "child": {
+        "constraints": [
+          "unknown:x"
+        ],
+        "id": "std/database-v1",
+        "params": {
+          "tables": "a"
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "invalid_capability_id"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1:query:UPDATE",
+        "params": {
+          "flag": true,
+          "tables": [
+            "a"
+          ]
+        }
+      }
+    },
+    {
+      "child": {
+        "id": "std/database-v1:*"
+      },
+      "expect": {
+        "contains": false,
+        "reason": "unsupported_wildcard"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1:query:SELECT",
+        "params": {
+          "nested": {
+            "a": 1
+          },
+          "tables": [
+            "a",
+            "b"
+          ]
+        }
+      }
+    },
+    {
+      "child": {
+        "id": "std/database-v1:query:SELECT:extra",
+        "params": {
+          "mode": "read"
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "missing_capability_id"
+      },
+      "kind": "contains",
+      "parent": {
+        "constraints": [
+          "varwof/constraint-v1:time:window:09:00-17:00"
+        ],
+        "id": "",
+        "params": {
+          "flag": false,
+          "limit": 1.5,
+          "nested": {
+            "a": 0
+          }
+        }
+      }
+    },
+    {
+      "child": {
+        "id": "",
+        "params": {
+          "flag": false,
+          "limit": [
+            0
+          ],
+          "mode": "write"
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "missing_capability_id"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1:query:UPDATE"
+      }
+    },
+    {
+      "child": {
+        "constraints": [
+          "varwof/constraint-v1:time:window:09:00-17:00"
+        ],
+        "id": "std/database-v1:{SELECT}"
+      },
+      "expect": {
+        "contains": false,
+        "reason": "unsupported_wildcard"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1:query:*",
+        "params": {
+          "mode": "write"
+        }
+      }
+    },
+    {
+      "child": {
+        "id": "std/database-v1:query:UPDATE",
+        "params": {
+          "flag": false,
+          "limit": 5
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "invalid_capability_id"
+      },
+      "kind": "contains",
+      "parent": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:9007199254740992"
+        ],
+        "id": "bad:op",
+        "params": {
+          "mode": "read"
+        }
+      }
+    },
+    {
+      "child": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:9007199254740992"
+        ],
+        "id": "*",
+        "params": {
+          "limit": [
+            0
+          ],
+          "tables": [
+            "a",
+            "b"
+          ]
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "unsupported_wildcard"
+      },
+      "kind": "contains",
+      "parent": {
+        "constraints": [
+          "unknown:x"
+        ],
+        "id": "*"
+      }
+    },
+    {
+      "child": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:9007199254740992"
+        ],
+        "id": "std/database-v1",
+        "params": {
+          "nested": {
+            "a": 2
+          }
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "unsupported_wildcard"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1:**",
+        "params": {
+          "flag": false
+        }
+      }
+    },
+    {
+      "child": {
+        "id": "std/database-v1:query:*"
+      },
+      "expect": {
+        "contains": false,
+        "reason": "unsupported_wildcard"
+      },
+      "kind": "contains",
+      "parent": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:5"
+        ],
+        "id": "std/database-v1:query:SEL*",
+        "params": {
+          "tables": []
+        }
+      }
+    },
+    {
+      "child": {
+        "id": "std/database-v1:query",
+        "params": {
+          "mode": "read",
+          "tables": []
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "unsupported_wildcard"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1:*"
+      }
+    },
+    {
+      "child": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:9007199254740992"
+        ],
+        "id": "*",
+        "params": {}
+      },
+      "expect": {
+        "contains": false,
+        "reason": "unsupported_wildcard"
+      },
+      "kind": "contains",
+      "parent": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:9007199254740992"
+        ],
+        "id": "std/database-v1:query:SELECT:extra",
+        "params": {
+          "limit": []
+        }
+      }
+    },
+    {
+      "child": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:10"
+        ],
+        "id": "bad:op",
+        "params": {
+          "mode": "write"
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "unsupported_wildcard"
+      },
+      "kind": "contains",
+      "parent": {
+        "id": "std/database-v1:*",
+        "params": {}
+      }
+    },
+    {
+      "child": {
+        "id": "std/database-v1:{SELECT}",
+        "params": {
+          "limit": [
+            2,
+            10
+          ]
+        }
+      },
+      "expect": {
+        "contains": false,
+        "reason": "unsupported_wildcard"
+      },
+      "kind": "contains",
+      "parent": {
+        "constraints": [
+          "varwof/constraint-v1:max_rows:9007199254740992"
+        ],
+        "id": "*",
+        "params": {
+          "limit": 10
+        }
+      }
+    }
+  ],
+  "producer": "go-register-semantics",
+  "revision": "CLC-1.20"
+}
