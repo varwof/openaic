@@ -1,0 +1,3 @@
+SSL_CTX_set_aic_resumption_policy
+SSL_CTX_set_aic_verify
+SSL_set_aic_verify

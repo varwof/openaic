@@ -17,7 +17,7 @@ PATCH_FILE       := patch/openssl-3.5.10-aic.patch
 PATCH_DIR        := patch-dir
 INSTALL_PREFIX   := $(CURDIR)/build/install
 DESTDIR          ?=
-OPENAIC_VERSION  := 0.1.0
+OPENAIC_VERSION  ?= 3.5.10+aic.0
 
 # Configure is invoked against pristine sources in $(OPENSSL_SRC); the patch is
 # applied in a copy at $(PATCH_DIR) so `make gen-patch` can regenerate the

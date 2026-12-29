@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 make check-patch
 make test-all
 make test-openssl
+make check-abi
 make test-sdk
 
 echo "==> CI build OK"

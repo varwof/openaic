@@ -200,6 +200,10 @@ test-asan:
 check-patch:
 	@sh ci/check-patch.sh
 
+.PHONY: check-abi
+check-abi: sdk-libs
+	@sh ci/check-abi.sh
+
 .PHONY: test-fuzz
 test-fuzz:
 	@sh ci/fuzz-smoke.sh
@@ -221,9 +225,10 @@ distclean: clean
 	@rm -rf $(OPENSSL_SRC) $(OPENSSL_TARBALL) $(OPENSSL_TARBALL).sha256
 
 OPENAIC_LIBSUBDIR ?= lib64
-OPENAIC_SDK_LIBDIR := $(DESTDIR)$(INSTALL_PREFIX)/$(OPENAIC_LIBSUBDIR)
-OPENAIC_SDK_INCDIR := $(DESTDIR)$(INSTALL_PREFIX)/include
-OPENAIC_SDK_BINDIR := $(DESTDIR)$(INSTALL_PREFIX)/bin
+OPENAIC_SDK_PREFIX ?= $(INSTALL_PREFIX)
+OPENAIC_SDK_LIBDIR := $(DESTDIR)$(OPENAIC_SDK_PREFIX)/$(OPENAIC_LIBSUBDIR)
+OPENAIC_SDK_INCDIR := $(DESTDIR)$(OPENAIC_SDK_PREFIX)/include
+OPENAIC_SDK_BINDIR := $(DESTDIR)$(OPENAIC_SDK_PREFIX)/bin
 OPENAIC_SDK_PCDIR  := $(OPENAIC_SDK_LIBDIR)/pkgconfig
 OPENAIC_CFLAGS := -fPIC -Wall -Wextra -O2 -Ilib -Ilib/cjson -Isrc -Iclc -I$(PATCH_DIR)/include -DAICK_HAVE_OPENSSL
 OPENAIC_LDFLAGS := -L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR))
@@ -262,17 +267,17 @@ sdk-libs: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
 .PHONY: install-sdk
 install-sdk: sdk-libs
 	@mkdir -p $(OPENAIC_SDK_LIBDIR) $(OPENAIC_SDK_INCDIR)/openaic $(OPENAIC_SDK_BINDIR) $(OPENAIC_SDK_PCDIR)
-	@$(MAKE) -C $(PATCH_DIR) install_sw DESTDIR=$(DESTDIR) >/tmp/openaic-install-sw.log 2>&1 || (tail -40 /tmp/openaic-install-sw.log; exit 1)
+	@$(MAKE) -C $(PATCH_DIR) install_sw DESTDIR=$(DESTDIR) INSTALLTOP=$(OPENAIC_SDK_PREFIX) >/tmp/openaic-install-sw.log 2>&1 || (tail -40 /tmp/openaic-install-sw.log; exit 1)
 	@cp -f lib/openaic.h lib/cjson/cJSON.h $(OPENAIC_SDK_INCDIR)/openaic/
 	@cp -f src/aick.h src/aick_jwk.h src/aick_spiffe.h src/aick_plugin.h src/aick_jwt_bridge.h src/aick_nonce_file.h src/aick_digest.h $(OPENAIC_SDK_INCDIR)/openaic/
 	@cp -f clc/clc.h clc/clc_profile.h $(OPENAIC_SDK_INCDIR)/openaic/
 	@cp -f build/sdk/libopenaic*.a build/sdk/libopenaic*.so* $(OPENAIC_SDK_LIBDIR)/
 	@cp -f build/openaic-tool $(OPENAIC_SDK_BINDIR)/
-	@sed -e 's|@PREFIX@|$(INSTALL_PREFIX)|g' -e 's|@VERSION@|$(OPENAIC_VERSION)|g' -e 's|@LIBSUBDIR@|$(OPENAIC_LIBSUBDIR)|g' packaging/openaic.pc.in > $(OPENAIC_SDK_PCDIR)/openaic.pc
+	@sed -e 's|@PREFIX@|$(OPENAIC_SDK_PREFIX)|g' -e 's|@VERSION@|$(OPENAIC_VERSION)|g' -e 's|@LIBSUBDIR@|$(OPENAIC_LIBSUBDIR)|g' packaging/openaic.pc.in > $(OPENAIC_SDK_PCDIR)/openaic.pc
 	@mkdir -p $(OPENAIC_SDK_LIBDIR)/cmake/openaic
 	@sed -e 's|@VERSION@|$(OPENAIC_VERSION)|g' -e 's|@LIBSUBDIR@|$(OPENAIC_LIBSUBDIR)|g' packaging/openaicConfig.cmake.in > $(OPENAIC_SDK_LIBDIR)/cmake/openaic/openaicConfig.cmake
 	@printf 'set(PACKAGE_VERSION "%s")\nset(PACKAGE_VERSION_COMPATIBLE TRUE)\n' "$(OPENAIC_VERSION)" > $(OPENAIC_SDK_LIBDIR)/cmake/openaic/openaicConfigVersion.cmake
-	@echo ">> SDK installed to $(DESTDIR)$(INSTALL_PREFIX)"
+	@echo ">> SDK installed to $(DESTDIR)$(OPENAIC_SDK_PREFIX)"
 
 .PHONY: examples
 examples: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
@@ -280,6 +285,26 @@ examples: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
 	@$(CC) -o build/example-verify-cert examples/verify_cert.c -Isrc -I$(PATCH_DIR)/include -L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) -lcrypto -lssl -Wall -Wextra -O2
 	@$(CC) -o build/example-tls-aic examples/tls_aic.c -Isrc -I$(PATCH_DIR)/include -L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) -lssl -lcrypto -Wall -Wextra -O2
 	@echo ">> examples built in build/"
+
+DIST_DIR := build/dist
+DIST_NAME := openaic-$(OPENAIC_VERSION)
+
+.PHONY: dist-sdk
+dist-sdk: sdk-libs
+	@rm -rf $(DIST_DIR)/root $(DIST_DIR)/$(DIST_NAME).tar.gz
+	@mkdir -p $(DIST_DIR)
+	@$(MAKE) install-sdk DESTDIR=$(CURDIR)/$(DIST_DIR)/root OPENAIC_SDK_PREFIX=/usr/local OPENAIC_LIBSUBDIR=$(OPENAIC_LIBSUBDIR) >/tmp/openaic-dist-install.log 2>&1 || (tail -40 /tmp/openaic-dist-install.log; exit 1)
+	@mkdir -p $(DIST_DIR)/root/usr/local/share/doc/openaic/docs/zh-CN
+	@cp -f README.md README.zh-CN.md LICENSE $(DIST_DIR)/root/usr/local/share/doc/openaic/
+	@cp -f docs/*.md $(DIST_DIR)/root/usr/local/share/doc/openaic/docs/
+	@cp -f docs/zh-CN/*.md $(DIST_DIR)/root/usr/local/share/doc/openaic/docs/zh-CN/
+	@printf '%s\n' \
+		'openaic SDK $(OPENAIC_VERSION) (preview)' \
+		'Extract into /usr/local (pkg-config prefix is /usr/local) or adjust paths.' \
+		'Patched OpenSSL $(OPENSSL_VERSION); do not mix with system OpenSSL in one process.' \
+		> $(DIST_DIR)/root/usr/local/share/doc/openaic/INSTALL.txt
+	@tar -C $(DIST_DIR)/root/usr/local -czf $(DIST_DIR)/$(DIST_NAME).tar.gz .
+	@echo ">> wrote $(DIST_DIR)/$(DIST_NAME).tar.gz"
 
 .PHONY: test-sdk
 test-sdk:
