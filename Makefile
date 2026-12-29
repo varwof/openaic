@@ -167,6 +167,10 @@ test-tls: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
 	@./build/aic_pqc_tls_test test/vectors/out
 	@echo ">> AIC TLS tests OK"
 
+.PHONY: test-tls-interop
+test-tls-interop: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
+	@sh ci/tls-interop-smoke.sh
+
 .PHONY: test-cross
 test-cross: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
 	@mkdir -p build
@@ -182,7 +186,7 @@ test-cross: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
 	@echo ">> cross-language interop tests OK"
 
 .PHONY: test-all
-test-all: test-clc test-aic test-tls test-verify-jwt test-cross
+test-all: test-clc test-aic test-tls test-tls-interop test-verify-jwt test-cross
 	@echo ">> all public openaic tests OK"
 
 .PHONY: test-openssl
