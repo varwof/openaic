@@ -34,5 +34,5 @@ jobs:
         run: make check-abi
       - name: SDK consumer smoke
         run: make test-sdk
-      - name: SDK dist archive
-        run: make dist-sdk
+      - name: SDK dist archive and smoke
+        run: make check-dist

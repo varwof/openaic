@@ -1,0 +1,89 @@
+#!/bin/sh
+# ci/check-dist.sh — verify the SDK distribution archive and consumer build.
+set -eu
+
+cd "$(dirname "$0")/.."
+TOP="$PWD"
+VERSION="$(sed -n 's/^OPENAIC_VERSION[[:space:]]*?*=[[:space:]]*//p' config.mk)"
+TAR="$TOP/build/dist/openaic-${VERSION}.tar.gz"
+SHA="$TAR.sha256"
+
+if [ ! -f "$TAR" ]; then
+    echo "ERROR: missing $TAR (run make dist-sdk)" >&2
+    exit 1
+fi
+(cd "$(dirname "$TAR")" && sha256sum -c "$(basename "$SHA")" >/dev/null)
+
+CHECK="$TOP/build/dist-check"
+rm -rf "$CHECK"
+mkdir -p "$CHECK"
+tar -xzf "$TAR" -C "$CHECK"
+
+for f in \
+    include/openssl/aic.h \
+    include/openaic/openaic.h \
+    include/openaic/clc.h \
+    lib64/libopenaic.so.0 \
+    lib64/libopenaic-clc.so.0 \
+    lib64/libopenaic-cjson.so.0 \
+    lib64/libssl.so.3 \
+    lib64/libcrypto.so.3 \
+    lib64/pkgconfig/openaic.pc \
+    lib64/cmake/openaic/openaicConfig.cmake \
+    bin/openaic-tool \
+    share/doc/openaic/LICENSE; do
+    if [ ! -e "$CHECK/$f" ]; then
+        echo "ERROR: dist archive missing $f" >&2
+        exit 1
+    fi
+done
+
+if ! grep -q '^prefix=/usr/local$' "$CHECK/lib64/pkgconfig/openaic.pc"; then
+    echo "ERROR: openaic.pc does not use relocatable /usr/local prefix" >&2
+    exit 1
+fi
+if grep -q "$TOP" "$CHECK/lib64/pkgconfig/openaic.pc" \
+    "$CHECK/lib64/cmake/openaic/openaicConfig.cmake"; then
+    echo "ERROR: dist metadata contains build-tree path" >&2
+    exit 1
+fi
+
+cat > "$CHECK/consumer.c" <<'C'
+#include <stdio.h>
+#include <openssl/aic.h>
+#include <openaic/openaic.h>
+#include <openaic/clc.h>
+int main(void) {
+    printf("%s\n%s\n", X509_verify_cert_error_string(X509_V_ERR_AIC_MISSING),
+           CLC_REVISION_STRING);
+    return 0;
+}
+C
+
+cc -o "$CHECK/consumer" "$CHECK/consumer.c" \
+    -I"$CHECK/include" -I"$CHECK/include/openaic" -DAICK_HAVE_OPENSSL \
+    -L"$CHECK/lib64" -Wl,-rpath,"$CHECK/lib64" \
+    -lopenaic -lopenaic-clc -lopenaic-cjson -lssl -lcrypto -lm
+"$CHECK/consumer" > "$CHECK/consumer.out"
+grep -q "AIC extension required but missing" "$CHECK/consumer.out"
+grep -q "CLC-1.20" "$CHECK/consumer.out"
+
+if command -v cmake >/dev/null 2>&1; then
+    cat > "$CHECK/CMakeLists.txt" <<'CM'
+cmake_minimum_required(VERSION 3.16)
+project(c C)
+find_package(openaic CONFIG REQUIRED PATHS "${OPENAIC_CMAKE_DIR}" NO_DEFAULT_PATH)
+add_executable(c consumer.c)
+target_link_libraries(c PRIVATE openaic::openaic openaic::openaic-clc
+    openaic::openaic-cjson openaic::ssl openaic::crypto)
+CM
+    cmake -S "$CHECK" -B "$CHECK/cmake-build" \
+        -DOPENAIC_CMAKE_DIR="$CHECK/lib64/cmake/openaic" >"$CHECK/cmake.log" 2>&1 || {
+        tail -40 "$CHECK/cmake.log"; exit 1; }
+    cmake --build "$CHECK/cmake-build" >>"$CHECK/cmake.log" 2>&1 || {
+        tail -40 "$CHECK/cmake.log"; exit 1; }
+    "$CHECK/cmake-build/c" > "$CHECK/cmake-consumer.out"
+    grep -q "CLC-1.20" "$CHECK/cmake-consumer.out"
+fi
+
+echo ">> SDK dist archive check OK ($(basename "$TAR"))"

@@ -40,11 +40,21 @@ apply-patch: fetch
 # OpenSSL 3.5's -MMD deps race under parallel make: the same .c is compiled
 # for both libcrypto-lib-* and libcrypto-shlib-* (same .d.tmp), so parallel
 # make often fails; build serial to stay deterministic.
-.PHONY: build
-build: apply-patch
+PATCH_STAMP := $(PATCH_DIR)/.aic-built
+
+$(PATCH_STAMP): $(OPENSSL_TARBALL) $(PATCH_FILE) config.mk
+	@rm -rf $(PATCH_DIR)
+	@mkdir -p $(PATCH_DIR)
+	@tar -xzf $(OPENSSL_TARBALL) -C $(PATCH_DIR) --strip-components=1
+	@cd $(PATCH_DIR) && patch -p1 < $(CURDIR)/$(PATCH_FILE) >/dev/null
 	@cd $(PATCH_DIR) && ./Configure $(OPENSSL_CONFIGURE_ARGS) >/dev/null
 	@$(MAKE) -C $(PATCH_DIR) -j1 build_libs build_apps
+	@touch $@
 	@echo ">> OpenSSL $(OPENSSL_VERSION)+AIC built at $(PATCH_DIR)"
+
+.PHONY: build
+build: $(PATCH_STAMP)
+	@echo ">> OpenSSL $(OPENSSL_VERSION)+AIC ready at $(PATCH_DIR)"
 
 # ── tests ─────────────────────────────────────────────────────────────────
 .PHONY: test
@@ -310,7 +320,8 @@ dist-sdk: sdk-libs
 		'Patched OpenSSL $(OPENSSL_VERSION); do not mix with system OpenSSL in one process.' \
 		> $(DIST_DIR)/root/usr/local/share/doc/openaic/INSTALL.txt
 	@tar -C $(DIST_DIR)/root/usr/local -czf $(DIST_DIR)/$(DIST_NAME).tar.gz .
-	@echo ">> wrote $(DIST_DIR)/$(DIST_NAME).tar.gz"
+	@(cd $(DIST_DIR) && sha256sum $(DIST_NAME).tar.gz > $(DIST_NAME).tar.gz.sha256)
+	@echo ">> wrote $(DIST_DIR)/$(DIST_NAME).tar.gz (+ .sha256)"
 
 .PHONY: bench
 bench: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
@@ -319,6 +330,10 @@ bench: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
 		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
 		-lssl -lcrypto -Wall -Wextra -O2
 	@./build/aic_bench test/vectors/out $(ITERS)
+
+.PHONY: check-dist
+check-dist: dist-sdk
+	@sh ci/check-dist.sh
 
 .PHONY: test-sdk
 test-sdk:

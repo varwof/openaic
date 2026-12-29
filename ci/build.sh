@@ -9,5 +9,6 @@ make test-all
 make test-openssl
 make check-abi
 make test-sdk
+make check-dist
 
 echo "==> CI build OK"
