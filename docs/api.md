@@ -42,8 +42,10 @@ This is preview ABI/API. No long-term compatibility guarantee yet.
 - Base: OpenSSL `3.5.10`
 - SDK patch/build: `3.5.10+aic.<n>` (default `OPENAIC_VERSION := 3.5.10+aic.0`)
 - `make dist-sdk` creates `build/dist/openaic-$(OPENAIC_VERSION).tar.gz`
-  (headers, libraries, CLI, pkg-config/CMake metadata, docs) with
-  `/usr/local` pkg-config/CMake prefix.
+  (headers, libraries, CLI, pkg-config/CMake metadata, docs) plus
+  `.sha256`, with `/usr/local` pkg-config/CMake prefix;
+- `make check-dist` verifies the archive checksum, required files, metadata
+  paths and compiles/runs a consumer against the extracted SDK.
 - Keep patch rebased against OpenSSL 3.5 LTS security releases and rerun
   `make check-patch`, `make test-all`, `make test-openssl`, `make test-sdk`,
   `make check-abi`, `make test-asan`, `make test-fuzz` and `make test-full`

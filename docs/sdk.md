@@ -98,5 +98,5 @@ Other platforms/compilers still need CI coverage.
 - Micro-benchmarks: `make bench` (or `make bench ITERS=1000`) reports AIC
   verification and ML-DSA chain throughput on the current host.
 - Release gate: `make check-patch`, `make test-all`, `make test-openssl`,
-  `make test-sdk`, `make test-asan`, `make test-fuzz`, and `make test-full`
-  for an OpenSSL release/rebase.
+  `make test-sdk`, `make check-abi`, `make check-dist`, `make test-asan`,
+  `make test-fuzz`, and `make test-full` for an OpenSSL release/rebase.
