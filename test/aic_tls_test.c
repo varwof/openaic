@@ -345,6 +345,56 @@ int main(int argc,char**argv){
         SSL_CTX_free(s2); SSL_CTX_free(c2); X509_free(cert); EVP_PKEY_free(key);
     }
 
+    /* resumption policy: AIC_RESUMPTION_DISABLE forces a full handshake */
+    {
+        X509 *cert=NULL; EVP_PKEY *key=NULL;
+        SSL_CTX *s2 = SSL_CTX_new(TLS_server_method());
+        SSL_CTX *c2 = SSL_CTX_new(TLS_client_method());
+        SSL_SESSION *sess = NULL;
+        SSL *ss = NULL, *cs = NULL;
+        BIO *sio = NULL, *cio = NULL;
+        CHECK(make_cert(&cert,&key)==1, "make cert for resumption policy");
+        CHECK(SSL_CTX_set_aic_resumption_policy(NULL, AIC_RESUMPTION_DISABLE) == 0,
+              "resumption policy rejects NULL ctx");
+        CHECK(SSL_CTX_set_aic_resumption_policy(s2, 0x80) == 0,
+              "resumption policy rejects unknown bits");
+        CHECK(SSL_CTX_set_aic_resumption_policy(s2, AIC_RESUMPTION_ALLOW) == 1,
+              "resumption policy allow");
+        CHECK(SSL_CTX_set_aic_resumption_policy(s2, AIC_RESUMPTION_DISABLE) == 1,
+              "resumption policy disable on server");
+        CHECK(SSL_CTX_set_aic_resumption_policy(c2, AIC_RESUMPTION_DISABLE) == 1,
+              "resumption policy disable on client");
+        SSL_CTX_use_certificate(s2,cert); SSL_CTX_use_PrivateKey(s2,key);
+        SSL_CTX_set_verify(s2, SSL_VERIFY_NONE, NULL);
+        X509_STORE_add_cert(SSL_CTX_get_cert_store(c2), cert);
+        SSL_CTX_set_verify(c2, SSL_VERIFY_PEER, NULL);
+        SSL_CTX_set_session_cache_mode(c2, SSL_SESS_CACHE_CLIENT);
+        SSL_CTX_set_session_cache_mode(s2, SSL_SESS_CACHE_SERVER);
+        ss=SSL_new(s2); cs=SSL_new(c2); BIO_new_bio_pair(&sio,0,&cio,0);
+        SSL_set_bio(ss,sio,sio); SSL_set_bio(cs,cio,cio);
+        SSL_set_connect_state(cs); SSL_set_accept_state(ss);
+        for(int i=0;i<40;i++){ SSL_do_handshake(cs); SSL_do_handshake(ss); if(SSL_is_init_finished(cs)&&SSL_is_init_finished(ss)) break; }
+        CHECK(SSL_is_init_finished(cs)&&SSL_is_init_finished(ss) && SSL_session_reused(cs)==0,
+              "first handshake is not reused");
+        sess = SSL_get1_session(cs);
+        CHECK(sess != NULL, "obtain session with resumption disabled");
+        SSL_free(ss); SSL_free(cs);
+        if (sess) {
+            ss=SSL_new(s2); cs=SSL_new(c2); BIO_new_bio_pair(&sio,0,&cio,0);
+            SSL_set_bio(ss,sio,sio); SSL_set_bio(cs,cio,cio);
+            SSL_set_session(cs,sess);
+            SSL_set_connect_state(cs); SSL_set_accept_state(ss);
+            for(int i=0;i<40;i++){ SSL_do_handshake(cs); SSL_do_handshake(ss); if(SSL_is_init_finished(cs)&&SSL_is_init_finished(ss)) break; }
+            CHECK(SSL_is_init_finished(cs)&&SSL_is_init_finished(ss),
+                  "handshake succeeds with resumption disabled");
+            CHECK(SSL_session_reused(cs)==0,
+                  "resumption policy forces a fresh handshake");
+            SSL_SESSION_free(sess);
+            SSL_free(ss); SSL_free(cs);
+        }
+        SSL_CTX_free(s2); SSL_CTX_free(c2); X509_free(cert); EVP_PKEY_free(key);
+    }
+
     printf("%s: %d failure(s)\n", failures==0?"PASS":"FAIL", failures);
     return failures==0?0:1;
 }

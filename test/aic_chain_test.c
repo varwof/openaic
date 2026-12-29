@@ -17,6 +17,35 @@
 #include "aic_verify.h"
 
 static int failures = 0;
+
+struct ext_replay_state {
+    unsigned char seen[4][32];
+    int n;
+    unsigned int ttl_seen;
+    int fail;
+};
+
+static int ext_replay_cb(const unsigned char *nonce, size_t nonce_len,
+                         uint32_t ttl_seconds, void *arg)
+{
+    struct ext_replay_state *st = arg;
+    int i;
+
+    if (st == NULL || nonce == NULL || nonce_len != 32)
+        return 0;
+    st->ttl_seen = ttl_seconds;
+    if (st->fail)
+        return 0;
+    for (i = 0; i < st->n; i++) {
+        if (memcmp(st->seen[i], nonce, 32) == 0)
+            return 0;
+    }
+    if (st->n < 4) {
+        memcpy(st->seen[st->n], nonce, 32);
+        st->n++;
+    }
+    return 1;
+}
 #define CHECK(cond, msg) do { if (cond) { printf("ok:   %s\n", msg); } \
   else { printf("FAIL: %s\n", msg); failures++; } } while (0)
 
@@ -284,6 +313,62 @@ int main(int argc, char **argv) {
         X509_STORE_CTX_free(ctx);
         X509_STORE_free(store);
         AIC_replay_free(replay);
+        sk_X509_free(untrusted);
+    }
+
+    /* replay via external store callback (persistent/dedup hook) */
+    {
+        struct ext_replay_state st;
+        X509_STORE *store = X509_STORE_new();
+        STACK_OF(X509) *untrusted = sk_X509_new_null();
+        AIC_REPLAY_CTX *r1 = AIC_replay_new();
+        AIC_REPLAY_CTX *r2 = AIC_replay_new();
+        X509_STORE_CTX *ctx;
+        memset(&st, 0, sizeof(st));
+        sk_X509_push(untrusted, user);
+        CHECK(X509_STORE_add_cert(store, agent) == 1, "trust aic-good for ext replay");
+        AIC_replay_set_ttl(r1, 300);
+        CHECK(AIC_replay_set_store(r1, ext_replay_cb, &st) == 1, "set external replay store");
+        CHECK(X509_STORE_set_aic_replay(store, r1) == 1, "set replay ctx on store");
+        ctx = X509_STORE_CTX_new();
+        CHECK(X509_STORE_CTX_init(ctx, store, agent, untrusted) == 1, "init ext replay #1");
+        X509_VERIFY_PARAM_set_aic_flags(X509_STORE_CTX_get0_param(ctx), AIC_VERIFY_DEFAULT | AIC_VERIFY_REPLAY);
+        CHECK(X509_verify_cert(ctx) == 1, "ext replay first verify passes");
+        X509_STORE_CTX_free(ctx);
+        ctx = X509_STORE_CTX_new();
+        CHECK(X509_STORE_CTX_init(ctx, store, agent, untrusted) == 1, "init ext replay #2");
+        X509_VERIFY_PARAM_set_aic_flags(X509_STORE_CTX_get0_param(ctx), AIC_VERIFY_DEFAULT | AIC_VERIFY_REPLAY);
+        CHECK(X509_verify_cert(ctx) == 0, "ext replay second verify fails");
+        CHECK(X509_STORE_CTX_get_error(ctx) == X509_V_ERR_AIC_REPLAY, "ext replay gives AIC_REPLAY");
+        X509_STORE_CTX_free(ctx);
+        CHECK(st.n == 1 && st.ttl_seen == 300, "external store saw nonce and ttl");
+
+        /* a fresh context sharing the same external store still rejects */
+        AIC_replay_set_ttl(r2, 300);
+        CHECK(AIC_replay_set_store(r2, ext_replay_cb, &st) == 1, "set shared store on fresh ctx");
+        CHECK(X509_STORE_set_aic_replay(store, r2) == 1, "switch store to fresh ctx");
+        ctx = X509_STORE_CTX_new();
+        CHECK(X509_STORE_CTX_init(ctx, store, agent, untrusted) == 1, "init ext replay shared");
+        X509_VERIFY_PARAM_set_aic_flags(X509_STORE_CTX_get0_param(ctx), AIC_VERIFY_DEFAULT | AIC_VERIFY_REPLAY);
+        CHECK(X509_verify_cert(ctx) == 0 && X509_STORE_CTX_get_error(ctx) == X509_V_ERR_AIC_REPLAY,
+              "shared external store rejects across replay contexts");
+        X509_STORE_CTX_free(ctx);
+
+        /* store failure is fail-closed */
+        st.fail = 1;
+        CHECK(X509_STORE_set_aic_replay(store, r1) == 1, "restore first replay ctx");
+        ctx = X509_STORE_CTX_new();
+        CHECK(X509_STORE_CTX_init(ctx, store, agent, untrusted) == 1, "init ext replay fail-closed");
+        X509_VERIFY_PARAM_set_aic_flags(X509_STORE_CTX_get0_param(ctx), AIC_VERIFY_DEFAULT | AIC_VERIFY_REPLAY);
+        CHECK(X509_verify_cert(ctx) == 0 && X509_STORE_CTX_get_error(ctx) == X509_V_ERR_AIC_REPLAY,
+              "external store failure is fail-closed");
+        X509_STORE_CTX_free(ctx);
+
+        CHECK(AIC_replay_set_store(r1, NULL, NULL) == 1, "clear external replay store");
+        CHECK(AIC_replay_set_store(NULL, NULL, NULL) == 0, "set store rejects NULL ctx");
+        AIC_replay_free(r1);
+        AIC_replay_free(r2);
+        X509_STORE_free(store);
         sk_X509_free(untrusted);
     }
 

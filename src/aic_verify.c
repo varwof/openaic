@@ -1272,6 +1272,8 @@ struct aic_replay_ctx_st {
     uint64_t *expires;
     size_t n, cap;
     uint32_t ttl_seconds; /* 0 = no expiry */
+    AIC_replay_store_cb store_cb;
+    void *store_arg;
     CRYPTO_RWLOCK *lock;
 };
 
@@ -1299,6 +1301,19 @@ void AIC_replay_set_ttl(AIC_REPLAY_CTX *ctx, uint32_t ttl_seconds)
     CRYPTO_THREAD_unlock(ctx->lock);
 }
 
+int AIC_replay_set_store(AIC_REPLAY_CTX *ctx, AIC_replay_store_cb cb,
+                         void *arg)
+{
+    if (ctx == NULL || ctx->lock == NULL)
+        return 0;
+    if (!CRYPTO_THREAD_write_lock(ctx->lock))
+        return 0;
+    ctx->store_cb = cb;
+    ctx->store_arg = arg;
+    CRYPTO_THREAD_unlock(ctx->lock);
+    return 1;
+}
+
 void AIC_replay_free(AIC_REPLAY_CTX *ctx)
 {
     if (ctx == NULL)
@@ -1317,9 +1332,20 @@ int AIC_replay_check(AIC_REPLAY_CTX *ctx, const unsigned char *nonce,
     uint64_t *e;
     uint64_t now = 0;
     int ret = 0;
+    AIC_replay_store_cb store_cb;
+    void *store_arg;
+    uint32_t ttl;
 
     if (ctx == NULL || nonce_len != 32 || ctx->lock == NULL)
         return 0;
+    if (!CRYPTO_THREAD_write_lock(ctx->lock))
+        return 0;
+    store_cb = ctx->store_cb;
+    store_arg = ctx->store_arg;
+    ttl = ctx->ttl_seconds;
+    CRYPTO_THREAD_unlock(ctx->lock);
+    if (store_cb != NULL)
+        return store_cb(nonce, nonce_len, ttl, store_arg) == 1 ? 1 : 0;
     if (!CRYPTO_THREAD_write_lock(ctx->lock))
         return 0;
     if (ctx->ttl_seconds > 0)

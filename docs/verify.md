@@ -132,6 +132,12 @@ Callbacks must return trusted principal certificates.
 ## Nonce anti-replay
 
 `AIC_replay_set_ttl(ctx, seconds)` enables expiry-based cleanup (0 disables).
+`AIC_replay_set_store(ctx, cb, arg)` routes nonce checks to an external
+replay store (e.g. Redis/SQL/shared cache) for multi-process or restart-safe
+deduplication. The callback receives the 32-byte nonce and configured TTL and
+must return 1 if the nonce is fresh and recorded, or 0 for a replay/store
+error; failures fail closed. Call `AIC_replay_set_store(ctx, NULL, NULL)` to
+restore the in-process store.
 
 
 The spec requires a 32-byte random nonce to prevent DA replay. Threat model:

@@ -55,7 +55,10 @@ SSL_CTX_set_aic_verify(ctx, AIC_VERIFY_DEFAULT | AIC_VERIFY_REQUIRE);
 
 For principal lookup, configure `X509_STORE_set_aic_principal_cb()` on the
 store used for verification. For replay protection, configure
-`X509_STORE_set_aic_replay()` with an `AIC_REPLAY_CTX`.
+`X509_STORE_set_aic_replay()` with an `AIC_REPLAY_CTX`; use
+`AIC_replay_set_store()` for an external/persistent replay store and
+`SSL_CTX_set_aic_resumption_policy(ctx, AIC_RESUMPTION_DISABLE)` when every
+connection must run a fresh AIC verification.
 
 
 ## Notes
@@ -82,7 +85,9 @@ store used for verification. For replay protection, configure
   external design.
 - TLS session resumption/tickets reuse an already-verified session and do not
   re-run `X509_verify_cert()`/AIC checks. If every connection must revalidate
-  AIC, disable session tickets/resumption on the SSL_CTX.
+  AIC, call
+  `SSL_CTX_set_aic_resumption_policy(ctx, AIC_RESUMPTION_DISABLE)` on both
+  sides (or otherwise disable session cache/tickets on the SSL_CTX).
 - Release gate: `make check-patch`, `make test-all`, `make test-openssl`,
   `make test-sdk`, `make test-asan`, `make test-fuzz`, and `make test-full`
   for an OpenSSL release/rebase.
