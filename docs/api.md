@@ -24,3 +24,11 @@ compatibility but are not part of the supported public API unless declared in
 ## Stability
 
 This is preview ABI/API. No long-term compatibility guarantee yet.
+
+
+## Release naming (suggested)
+
+- Base: OpenSSL `3.5.10`
+- SDK patch/build: `3.5.10+aic.<n>`
+- Keep patch rebased against OpenSSL 3.5 LTS security releases and rerun
+  OpenSSL tests + AIC/CLC/TLS suites before release.
