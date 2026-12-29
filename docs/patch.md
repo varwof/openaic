@@ -49,11 +49,12 @@ the latest distributable artifact.
 `openssl-src/` is an optional separate git repository used by maintainers to
 author and regenerate the patch:
 
-- first commit = pristine baseline (3.5.10 tarball extracted, `git add -A`);
+- `openssl-3.5.10-base` tag = pristine 3.5.10 baseline (tarball extracted,
+  `git add -A`); do not base the surgery tree on an older 3.5.x release;
 - subsequent commits = the AIC surgery (synced from this repo's `src/` plus the
-  `x509_vfy.c` / `v3_purp.c` hooks);
-- `make gen-patch` runs `git diff --binary <baseline-commit>..HEAD` (the root
-  commit is the pristine 3.5.10 baseline) to produce the unified patch.
+  `x509_vfy.c` / `v3_purp.c` hooks), merged onto the 3.5.10 baseline;
+- `make gen-patch` runs `git diff --binary openssl-3.5.10-base..HEAD` to produce
+  the unified patch.
 
 Maintainers keep a local backup of the surgery tree; build targets do not
 depend on it.
@@ -105,6 +106,9 @@ symbols must be appended to `util/libcrypto.num` (format
 ## Validation
 
 - `make fetch` verifies the tarball SHA-256;
+- Verify the patch does not revert upstream release changes: inspect
+  `git diff openssl-3.5.10-base..HEAD` in `openssl-src/` and ensure deletions
+  are only intentional edits;
 - `make build` builds from a copy;
 - CI (`ci/build.sh`) verifies `git apply --check` on a pristine 3.5.10 tree
   before building;

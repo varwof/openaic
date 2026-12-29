@@ -150,7 +150,7 @@ test-aic: build test-helper
 gen-patch:
 	@cd $(OPENSSL_SRC) && test -d .git || { echo ">> no surgery tree; run: extract+init"; exit 1; }
 	@cd $(OPENSSL_SRC) && test -z "$$(git status --porcelain)" || { echo ">> surgery tree has uncommitted changes; commit them first"; exit 1; }
-	@cd $(OPENSSL_SRC) && base=$$(git rev-list --max-parents=0 HEAD | tail -n 1) && git diff --binary $$base..HEAD > $(CURDIR)/$(PATCH_FILE)
+	@cd $(OPENSSL_SRC) && base=$$(git rev-parse --verify openssl-3.5.10-base 2>/dev/null || git rev-list --max-parents=0 HEAD | tail -n 1) && git diff --binary $$base..HEAD > $(CURDIR)/$(PATCH_FILE)
 	@echo ">> wrote $(PATCH_FILE)"
 	@echo "   verify: git apply --check $(CURDIR)/$(PATCH_FILE)  # against pristine v3.5.10"
 
