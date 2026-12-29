@@ -182,6 +182,17 @@ test-openssl: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
 test-asan:
 	@sh ci/asan.sh
 
+.PHONY: check-patch
+check-patch:
+	@sh ci/check-patch.sh
+
+.PHONY: test-full
+test-full: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
+	@$(MAKE) -C $(PATCH_DIR) -j"$(shell nproc 2>/dev/null || echo 2)" test \
+		>/tmp/openaic-ossl-test.log 2>&1 || { \
+		echo ">> OpenSSL full test failure, tail:"; tail -40 /tmp/openaic-ossl-test.log; exit 1; }
+	@echo ">> OpenSSL full test suite OK"
+
 .PHONY: clean
 clean:
 	@rm -rf $(PATCH_DIR) build

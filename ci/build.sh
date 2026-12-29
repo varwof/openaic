@@ -4,6 +4,7 @@ set -eu
 
 cd "$(dirname "$0")/.."
 
+make check-patch
 make test-all
 make test-openssl
 make test-sdk
