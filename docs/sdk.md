@@ -68,6 +68,13 @@ connection must run a fresh AIC verification.
   connection must revalidate AIC.
 - `X509_V_FLAG_IGNORE_CRITICAL` does not bypass AIC verification failures.
 
+## Platform notes (preview)
+
+Verified builds/tests on Linux x86_64 (gcc/clang) and Linux aarch64
+(Raspberry Pi 5, Debian 13, gcc): `make build`, AIC/CLC/PQC-TLS/cross-language
+C tests, `make test-openssl`, `make check-abi`, `make test-sdk` and `make bench`.
+Other platforms/compilers still need CI coverage.
+
 ## Deployment and release notes (preview)
 
 - Critical AIC is verified automatically during `X509_verify_cert()` / TLS;
