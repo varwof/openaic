@@ -120,7 +120,8 @@ function Initialize-MsvcEnvironment {
     $env:LIB = (@($libs) + $sdkLibs) -join ';'
     $env:PATH = "$bin;$(Join-Path $VC 'bin');$env:PATH"
     $env:VSLANG = '1033'
-    return @{ VCDir = $VC; BinDir = $bin; WindowsKits = $WindowsKits }
+    $legacy = Test-Path (Join-Path $VC 'crt\src\intel')
+    return @{ VCDir = $VC; BinDir = $bin; WindowsKits = $WindowsKits; IsLegacy = $legacy }
 }
 
 function Resolve-NativePerl {
