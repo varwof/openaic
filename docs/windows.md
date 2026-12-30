@@ -11,7 +11,7 @@ vectors):
    `ci/win-msvc-build-dlls.ps1` (DLLs + consumer smoke) and
    `ci/win-msvc-dist.ps1` (SDK zip).
 
-GitHub Actions runs both `windows` (seven MSVC C test suites) and
+GitHub Actions runs both `windows` (eight MSVC C test suites) and
 `windows-dll` (shared patched OpenSSL + `openaic*.dll` + DLL consumer smoke);
 the release workflow packages `openaic-<version>-windows-x64.zip`.
 
@@ -87,7 +87,7 @@ MSVC test script adds it automatically for shared builds.
 
 ## Verified on Windows Server 2022 (winpe-test, VC2013)
 
-All seven static test binaries built and passed on the Windows host:
+All eight static test binaries built and passed on the Windows host:
 
 - `aic_ext_test` (AIC DER/JSON/verify/RequirePQC)
 - `aic_chain_test` (chain/TLS flags/principal callback/replay store)
@@ -96,9 +96,10 @@ All seven static test binaries built and passed on the Windows host:
 - `aic_lifecycle_test` (CRL + principal validity/check_time)
 - `principal_store_test` (principal chain/CRL/OCSP lookup)
 - `replay_store_test` (file-backed replay store incl. TTL, Windows path)
+- `nonce_file_test` (nonce file add/replay + multi-process lock contention)
 
 Both the static `no-shared` build and the shared DLL build
-(`libcrypto-3-x64-aic.dll`/`libssl-3-x64-aic.dll`) pass the same seven test
+(`libcrypto-3-x64-aic.dll`/`libssl-3-x64-aic.dll`) pass the same eight test
 suites; `win-msvc-build-dlls.ps1` also builds and runs the SDK DLL consumer
 (`openaic-cjson.dll` + `openaic.dll` + `openaic-clc.dll`).
 
@@ -121,6 +122,8 @@ and writes a `.zip.sha256` and CycloneDX `.cdx.json`.
 ## Not yet supported on Windows
 
 - MSVC installer/pdb signing;
-- `aick_nonce_file` has no Windows multi-process file lock yet (single-process only);
-- Windows-native socket/TLS interop test (CI currently runs the seven MSVC C
+- Windows-native socket/TLS interop test (CI currently runs the eight MSVC C
   tests and the DLL consumer smoke).
+
+`aick_nonce_file` uses `flock()` on POSIX and `LockFileEx()` on Windows; the
+`nonce_file_test` suite exercises multi-process contention on the same store.

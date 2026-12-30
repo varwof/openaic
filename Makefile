@@ -184,6 +184,9 @@ test-aic: build test-helper
 		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
 		-lcrypto-aic -lssl-aic -Wall -Wextra -O2
 	@$(TEST_ENV) ./build/replay_store_test
+	@$(CC) -o build/nonce_file_test test/nonce_file_test.c src/aick_nonce_file.c \
+		-Isrc -Wall -Wextra -O2
+	@./build/nonce_file_test
 	@$(CC) -o build/aic_lifecycle_test test/aic_lifecycle_test.c \
 		-Isrc -I$(PATCH_DIR)/include \
 		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
