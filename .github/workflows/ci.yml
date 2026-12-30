@@ -20,8 +20,19 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       CC: ${{ matrix.cc }}
+      REQUIRE_TLS_INTEROP: '1'
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
       - name: Fetch Go reference types
         run: git clone --depth 1 https://github.com/varwof/types.git ../types
       - name: Patch baseline check
@@ -43,6 +54,9 @@ jobs:
       CC: gcc
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
       - name: Fetch Go reference types
         run: git clone --depth 1 https://github.com/varwof/types.git ../types
       - name: ASan/UBSan AIC suite

@@ -91,6 +91,10 @@ if command -v javac >/dev/null 2>&1 && command -v java >/dev/null 2>&1; then
         test/vectors/out/aic-good.pem' sh
     grep -q '^JAVA_CLIENT_OK ' build/java-client.log
 else
+    if [ "${REQUIRE_TLS_INTEROP:-0}" = "1" ]; then
+        echo "ERROR: javac/java not found (REQUIRE_TLS_INTEROP=1)" >&2
+        exit 1
+    fi
     echo ">> javac/java not found; skipping Java TLS interop"
 fi
 
@@ -112,6 +116,10 @@ if command -v dotnet >/dev/null 2>&1; then
         test/vectors/out/aic-good.pem' sh
     grep -q '^DOTNET_CLIENT_OK ' build/dotnet-client.log
 else
+    if [ "${REQUIRE_TLS_INTEROP:-0}" = "1" ]; then
+        echo "ERROR: dotnet not found (REQUIRE_TLS_INTEROP=1)" >&2
+        exit 1
+    fi
     echo ">> dotnet not found; skipping .NET TLS interop"
 fi
 
