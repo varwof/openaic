@@ -6,8 +6,8 @@
  * Uses an atomic Redis SET key 1 NX PX ttl_ms command; +OK means fresh,
  * nil/error means replay or store failure (fail closed).
  *
- * Plain TCP only (no TLS/AUTH unless password is provided); use a trusted
- * network, stunnel, or a TLS-capable proxy for untrusted links.
+ * Supports bounded per-store connection reuse and optional TLS (with server
+ * certificate/hostname verification by default).
  */
 #ifndef AICK_REPLAY_REDIS_H
 #define AICK_REPLAY_REDIS_H
@@ -21,12 +21,30 @@ extern "C" {
 
 typedef struct aick_replay_redis_st AICK_REPLAY_REDIS_STORE;
 
-/* default_ttl_seconds must be > 0; used when the callback ttl is 0. */
+typedef struct {
+    const char *host;             /* required, e.g. "127.0.0.1" or "localhost" */
+    const char *port;             /* required, e.g. "6379" */
+    const char *key_prefix;       /* required, e.g. "openaic:replay:" */
+    const char *password;         /* optional Redis AUTH password */
+    uint32_t default_ttl_seconds; /* required > 0; used when ttl arg is 0 */
+    int use_tls;                  /* 0 = plain TCP, 1 = TLS */
+    int verify_peer;              /* TLS only: verify server cert + hostname */
+    const char *ca_file;          /* TLS only: optional CA PEM (NULL = system) */
+    const char *client_cert;      /* TLS only: optional client cert PEM */
+    const char *client_key;       /* TLS only: optional client key PEM */
+} AICK_REPLAY_REDIS_OPTS;
+
+/* Plain TCP convenience constructor. */
 AICK_REPLAY_REDIS_STORE *aick_replay_redis_new(const char *host,
                                                const char *port,
                                                const char *key_prefix,
                                                const char *password,
                                                uint32_t default_ttl_seconds);
+
+/* Extended constructor with TLS/mTLS options. */
+AICK_REPLAY_REDIS_STORE *aick_replay_redis_new_ex(
+    const AICK_REPLAY_REDIS_OPTS *opts);
+
 void aick_replay_redis_free(AICK_REPLAY_REDIS_STORE *store);
 
 /* AIC_replay_store_cb-compatible callback; arg is AICK_REPLAY_REDIS_STORE*. */

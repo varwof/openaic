@@ -53,6 +53,7 @@ aick_replay_file_new
 aick_replay_redis_check
 aick_replay_redis_free
 aick_replay_redis_new
+aick_replay_redis_new_ex
 aick_sha256
 aick_spiffe_canonical
 aick_spiffe_equal

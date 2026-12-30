@@ -298,11 +298,11 @@ OPENAIC_SDK_BINDIR := $(DESTDIR)$(OPENAIC_SDK_PREFIX)/bin
 OPENAIC_SDK_PCDIR  := $(OPENAIC_SDK_LIBDIR)/pkgconfig
 OPENAIC_CFLAGS := -fPIC -Wall -Wextra -O2 -Ilib -Ilib/cjson -Isrc -Iclc -I$(PATCH_DIR)/include -DAICK_HAVE_OPENSSL
 ifeq ($(UNAME_S),Darwin)
-OPENAIC_LDFLAGS := -L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) -Wl,-rpath,@loader_path
+OPENAIC_LDFLAGS := -L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) -Wl,-rpath,@loader_path -pthread
 OPENAIC_TOOL_LDFLAGS := $(OPENAIC_LDFLAGS) -Wl,-rpath,@executable_path/../$(OPENAIC_LIBSUBDIR)
 OPENAIC_PC_RPATH = -Wl,-rpath,$(OPENAIC_SDK_PREFIX)/$(OPENAIC_LIBSUBDIR)
 else
-OPENAIC_LDFLAGS := -L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR))
+OPENAIC_LDFLAGS := -L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) -pthread
 OPENAIC_TOOL_LDFLAGS := $(OPENAIC_LDFLAGS)
 OPENAIC_PC_RPATH =
 endif

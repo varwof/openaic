@@ -5,5 +5,5 @@ set -eu
 cd "$(dirname "$0")/.."
 mkdir -p build
 cc -Wall -Wextra -O2 -Isrc -o build/replay_redis_test \
-    test/replay_redis_test.c src/aick_replay_redis.c
+    test/replay_redis_test.c src/aick_replay_redis.c -lssl -lcrypto -pthread
 ./build/replay_redis_test "${REDIS_HOST:-127.0.0.1}" "${REDIS_PORT:-6379}"

@@ -28,29 +28,60 @@ int main(int argc, char **argv)
     char prefix[128];
     unsigned char n1[32], n2[32], n3[32];
     AICK_REPLAY_REDIS_STORE *s1, *s2;
-    int i;
+    int use_tls = argc > 3 && strcmp(argv[3], "tls") == 0;
+    const char *ca_file = argc > 4 ? argv[4] : NULL;
+    AICK_REPLAY_REDIS_OPTS opts;
 
     snprintf(prefix, sizeof(prefix), "openaic-test:%llu:",
              (unsigned long long)time(NULL));
     memset(n1, 0x11, sizeof(n1));
     memset(n2, 0x22, sizeof(n2));
     memset(n3, 0x33, sizeof(n3));
+    memset(&opts, 0, sizeof(opts));
+    opts.host = host;
+    opts.port = port;
+    opts.key_prefix = prefix;
+    opts.default_ttl_seconds = 5;
+    opts.use_tls = use_tls;
+    opts.verify_peer = use_tls;
+    opts.ca_file = ca_file;
 
     CHECK(aick_replay_redis_new(NULL, port, prefix, NULL, 60) == NULL,
           "new rejects NULL host");
     CHECK(aick_replay_redis_new(host, port, prefix, NULL, 0) == NULL,
           "new rejects zero default ttl");
-    s1 = aick_replay_redis_new(host, port, prefix, NULL, 5);
-    CHECK(s1 != NULL, "new redis store");
-    if (s1 == NULL)
+    CHECK(aick_replay_redis_new_ex(NULL) == NULL,
+          "new_ex rejects NULL opts");
+    if (use_tls) {
+        AICK_REPLAY_REDIS_OPTS bad = opts;
+        bad.client_cert = ca_file;
+        bad.client_key = NULL;
+        CHECK(aick_replay_redis_new_ex(&bad) == NULL,
+              "new_ex rejects client cert without key");
+        s1 = aick_replay_redis_new_ex(&opts);
+        CHECK(s1 != NULL, "new TLS redis store");
+        if (s1 == NULL)
+            return 1;
+        s2 = aick_replay_redis_new_ex(&opts);
+        CHECK(s2 != NULL, "second TLS store context");
+    } else {
+        s1 = aick_replay_redis_new(host, port, prefix, NULL, 5);
+        CHECK(s1 != NULL, "new redis store");
+        if (s1 == NULL)
+            return 1;
+        s2 = aick_replay_redis_new(host, port, prefix, NULL, 5);
+        CHECK(s2 != NULL, "second store context");
+    }
+    if (s2 == NULL) {
+        aick_replay_redis_free(s1);
         return 1;
+    }
     CHECK(aick_replay_redis_check(n1, sizeof(n1), 0, s1) == 1,
           "first nonce accepted");
     CHECK(aick_replay_redis_check(n1, sizeof(n1), 0, s1) == 0,
           "duplicate nonce rejected");
-    s2 = aick_replay_redis_new(host, port, prefix, NULL, 5);
-    CHECK(s2 != NULL, "second store context");
-    CHECK(aick_replay_redis_check(n1, sizeof(n1), 0, s2) == 0,
+    CHECK(s2 != NULL &&
+          aick_replay_redis_check(n1, sizeof(n1), 0, s2) == 0,
           "replay rejected across store contexts");
     CHECK(aick_replay_redis_check(n2, sizeof(n2), 0, s2) == 1,
           "second nonce accepted");
@@ -75,7 +106,6 @@ int main(int argc, char **argv)
           "NULL nonce rejected");
     CHECK(aick_replay_redis_check(n1, 0, 0, s1) == 0,
           "empty nonce rejected");
-    for (i = 0; i < 0; i++) (void)i;
 
     aick_replay_redis_free(s1);
     aick_replay_redis_free(s2);

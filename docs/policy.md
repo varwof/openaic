@@ -73,10 +73,11 @@ behaviour in `docs/verify.md` and the SDK notes in `docs/sdk.md`.
     (O_EXCL + mtime TTL) for single-host or shared-filesystem multi-process use.
   - `aick_replay_redis_new()` / `aick_replay_redis_check()` in
     `<openaic/aick_replay_redis.h>` implements a distributed Redis store using
-    atomic `SET key 1 NX PX ttl_ms` over plain TCP; `+OK` means fresh,
-    nil/connection/error means replay or store failure (fail closed). It
-    supports optional Redis `AUTH`; use a trusted network or TLS tunnel for
-    untrusted links.
+    atomic `SET key 1 NX PX ttl_ms`; `+OK` means fresh, nil/connection/error
+    means replay or store failure (fail closed). It supports optional Redis
+    `AUTH`, bounded per-store connection reuse (with one fresh-connection retry
+    on stale sockets) and, via `aick_replay_redis_new_ex()`, TLS/mTLS with
+    server certificate + hostname verification enabled by default.
   - For SQL-backed stores, enforce uniqueness atomically, e.g. PostgreSQL
     `INSERT INTO aic_replay_nonce(nonce, expires_at) VALUES ($1, now() +
     make_interval(secs => $2)) ON CONFLICT (nonce) DO NOTHING RETURNING 1`

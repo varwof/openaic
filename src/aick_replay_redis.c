@@ -4,9 +4,13 @@
  */
 #include "aick_replay_redis.h"
 
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include <openssl/ssl.h>
+#include <openssl/x509v3.h>
 
 #ifdef _WIN32
 # ifndef WIN32_LEAN_AND_MEAN
@@ -14,12 +18,19 @@
 # endif
 # include <winsock2.h>
 # include <ws2tcpip.h>
+# include <windows.h>
 # define AICK_SOCKET SOCKET
 # define AICK_INVALID_SOCKET INVALID_SOCKET
 # define AICK_CLOSE_SOCKET closesocket
 typedef int aick_socklen_t;
+typedef CRITICAL_SECTION aick_mutex_t;
+static void mutex_init(aick_mutex_t *m) { InitializeCriticalSection(m); }
+static void mutex_lock(aick_mutex_t *m) { EnterCriticalSection(m); }
+static void mutex_unlock(aick_mutex_t *m) { LeaveCriticalSection(m); }
+static void mutex_destroy(aick_mutex_t *m) { DeleteCriticalSection(m); }
 #else
 # include <netdb.h>
+# include <pthread.h>
 # include <sys/socket.h>
 # include <sys/time.h>
 # include <unistd.h>
@@ -27,7 +38,19 @@ typedef int aick_socklen_t;
 # define AICK_INVALID_SOCKET (-1)
 # define AICK_CLOSE_SOCKET close
 typedef socklen_t aick_socklen_t;
+typedef pthread_mutex_t aick_mutex_t;
+static void mutex_init(aick_mutex_t *m) { (void)pthread_mutex_init(m, NULL); }
+static void mutex_lock(aick_mutex_t *m) { (void)pthread_mutex_lock(m); }
+static void mutex_unlock(aick_mutex_t *m) { (void)pthread_mutex_unlock(m); }
+static void mutex_destroy(aick_mutex_t *m) { (void)pthread_mutex_destroy(m); }
 #endif
+
+#define AICK_REDIS_POOL_SIZE 4
+
+typedef struct {
+    AICK_SOCKET fd;
+    SSL *ssl;
+} redis_conn;
 
 struct aick_replay_redis_st {
     char *host;
@@ -35,6 +58,15 @@ struct aick_replay_redis_st {
     char *key_prefix;
     char *password;
     uint32_t default_ttl_seconds;
+    int use_tls;
+    int verify_peer;
+    char *ca_file;
+    char *client_cert;
+    char *client_key;
+    SSL_CTX *ssl_ctx;
+    aick_mutex_t lock;
+    redis_conn pool[AICK_REDIS_POOL_SIZE];
+    size_t npool;
 };
 
 static char *dup_string(const char *s)
@@ -46,57 +78,52 @@ static char *dup_string(const char *s)
     return d;
 }
 
-AICK_REPLAY_REDIS_STORE *aick_replay_redis_new(const char *host,
-                                               const char *port,
-                                               const char *key_prefix,
-                                               const char *password,
-                                               uint32_t default_ttl_seconds)
+static int copy_opt(const char *src, char **dst)
 {
-    AICK_REPLAY_REDIS_STORE *s;
-
-    if (host == NULL || host[0] == '\0' || port == NULL || port[0] == '\0'
-        || key_prefix == NULL || key_prefix[0] == '\0'
-        || default_ttl_seconds == 0)
-        return NULL;
-    s = calloc(1, sizeof(*s));
-    if (s == NULL)
-        return NULL;
-    s->host = dup_string(host);
-    s->port = dup_string(port);
-    s->key_prefix = dup_string(key_prefix);
-    s->password = (password != NULL && password[0] != '\0')
-                      ? dup_string(password) : NULL;
-    s->default_ttl_seconds = default_ttl_seconds;
-    if (s->host == NULL || s->port == NULL || s->key_prefix == NULL
-        || (password != NULL && password[0] != '\0' && s->password == NULL)) {
-        aick_replay_redis_free(s);
-        return NULL;
-    }
-    return s;
+    *dst = NULL;
+    if (src == NULL || src[0] == '\0')
+        return 0;
+    *dst = dup_string(src);
+    return *dst != NULL ? 0 : -1;
 }
 
-void aick_replay_redis_free(AICK_REPLAY_REDIS_STORE *store)
+static void conn_close(redis_conn *c)
 {
-    if (store == NULL)
+    if (c == NULL)
         return;
-    free(store->host);
-    free(store->port);
-    free(store->key_prefix);
-    free(store->password);
-    free(store);
+    if (c->ssl != NULL) {
+        SSL_shutdown(c->ssl);
+        SSL_free(c->ssl);
+        c->ssl = NULL;
+    }
+    if (c->fd != AICK_INVALID_SOCKET) {
+        AICK_CLOSE_SOCKET(c->fd);
+        c->fd = AICK_INVALID_SOCKET;
+    }
 }
 
-static int send_all(AICK_SOCKET fd, const char *buf, size_t len)
+static int conn_write(redis_conn *c, const char *buf, size_t len)
 {
+    if (c->ssl != NULL) {
+        while (len > 0) {
+            int chunk = len > (size_t)INT_MAX ? INT_MAX : (int)len;
+            int n = SSL_write(c->ssl, buf, chunk);
+            if (n <= 0)
+                return -1;
+            buf += n;
+            len -= (size_t)n;
+        }
+        return 0;
+    }
     while (len > 0) {
 #ifdef _WIN32
-        int n = send(fd, buf, (int)len, 0);
+        int n = send(c->fd, buf, (int)len, 0);
 #else
         int flags = 0;
 # ifdef MSG_NOSIGNAL
         flags = MSG_NOSIGNAL;
 # endif
-        ssize_t n = send(fd, buf, len, flags);
+        ssize_t n = send(c->fd, buf, len, flags);
 #endif
         if (n <= 0)
             return -1;
@@ -106,7 +133,32 @@ static int send_all(AICK_SOCKET fd, const char *buf, size_t len)
     return 0;
 }
 
-static int redis_send_command(AICK_SOCKET fd, const char *const *args,
+static int conn_read_line(redis_conn *c, char *buf, size_t cap)
+{
+    size_t n = 0;
+
+    while (n + 1 < cap) {
+        char ch;
+        int got;
+        if (c->ssl != NULL)
+            got = SSL_read(c->ssl, &ch, 1);
+        else
+            got = (int)recv(c->fd, &ch, 1, 0);
+        if (got <= 0)
+            return -1;
+        if (ch == '\n')
+            break;
+        buf[n++] = ch;
+    }
+    if (n + 1 >= cap)
+        return -1;
+    if (n > 0 && buf[n - 1] == '\r')
+        n--;
+    buf[n] = '\0';
+    return 0;
+}
+
+static int redis_send_command(redis_conn *c, const char *const *args,
                               size_t nargs)
 {
     char *buf;
@@ -127,33 +179,12 @@ static int redis_send_command(AICK_SOCKET fd, const char *const *args,
         memcpy(buf + off, "\r\n", 2);
         off += 2;
     }
-    rc = send_all(fd, buf, off);
+    rc = conn_write(c, buf, off);
     free(buf);
     return rc;
 }
 
-static int redis_read_line(AICK_SOCKET fd, char *buf, size_t cap)
-{
-    size_t n = 0;
-
-    while (n + 1 < cap) {
-        char c;
-        int got = recv(fd, &c, 1, 0);
-        if (got <= 0)
-            return -1;
-        if (c == '\n')
-            break;
-        buf[n++] = c;
-    }
-    if (n + 1 >= cap)
-        return -1;
-    if (n > 0 && buf[n - 1] == '\r')
-        n--;
-    buf[n] = '\0';
-    return 0;
-}
-
-static AICK_SOCKET connect_redis(const char *host, const char *port)
+static AICK_SOCKET connect_tcp(const char *host, const char *port)
 {
     struct addrinfo hints, *res = NULL, *rp;
     AICK_SOCKET fd = AICK_INVALID_SOCKET;
@@ -199,12 +230,198 @@ static AICK_SOCKET connect_redis(const char *host, const char *port)
     return fd;
 }
 
+static SSL_CTX *make_ssl_ctx(const AICK_REPLAY_REDIS_OPTS *opts)
+{
+    SSL_CTX *ctx = SSL_CTX_new(TLS_client_method());
+
+    if (ctx == NULL)
+        return NULL;
+    if (SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION) != 1)
+        goto err;
+    if (opts->ca_file != NULL) {
+        if (SSL_CTX_load_verify_locations(ctx, opts->ca_file, NULL) != 1)
+            goto err;
+    } else if (opts->verify_peer) {
+        if (SSL_CTX_set_default_verify_paths(ctx) != 1)
+            goto err;
+    }
+    SSL_CTX_set_verify(ctx, opts->verify_peer ? SSL_VERIFY_PEER
+                                              : SSL_VERIFY_NONE, NULL);
+    if (opts->client_cert != NULL || opts->client_key != NULL) {
+        if (opts->client_cert == NULL || opts->client_key == NULL)
+            goto err;
+        if (SSL_CTX_use_certificate_file(ctx, opts->client_cert,
+                                         SSL_FILETYPE_PEM) != 1
+            || SSL_CTX_use_PrivateKey_file(ctx, opts->client_key,
+                                           SSL_FILETYPE_PEM) != 1
+            || SSL_CTX_check_private_key(ctx) != 1)
+            goto err;
+    }
+    return ctx;
+err:
+    SSL_CTX_free(ctx);
+    return NULL;
+}
+
+AICK_REPLAY_REDIS_STORE *aick_replay_redis_new_ex(
+    const AICK_REPLAY_REDIS_OPTS *opts)
+{
+    AICK_REPLAY_REDIS_STORE *s;
+    size_t i;
+
+    if (opts == NULL || opts->host == NULL || opts->host[0] == '\0'
+        || opts->port == NULL || opts->port[0] == '\0'
+        || opts->key_prefix == NULL || opts->key_prefix[0] == '\0'
+        || opts->default_ttl_seconds == 0)
+        return NULL;
+    if (opts->use_tls && (opts->client_cert != NULL) != (opts->client_key != NULL))
+        return NULL;
+    s = calloc(1, sizeof(*s));
+    if (s == NULL)
+        return NULL;
+    for (i = 0; i < AICK_REDIS_POOL_SIZE; i++) {
+        s->pool[i].fd = AICK_INVALID_SOCKET;
+        s->pool[i].ssl = NULL;
+    }
+    mutex_init(&s->lock);
+    s->host = dup_string(opts->host);
+    s->port = dup_string(opts->port);
+    s->key_prefix = dup_string(opts->key_prefix);
+    s->default_ttl_seconds = opts->default_ttl_seconds;
+    s->use_tls = opts->use_tls ? 1 : 0;
+    s->verify_peer = opts->verify_peer ? 1 : 0;
+    if (s->host == NULL || s->port == NULL || s->key_prefix == NULL
+        || copy_opt(opts->password, &s->password) != 0
+        || copy_opt(opts->ca_file, &s->ca_file) != 0
+        || copy_opt(opts->client_cert, &s->client_cert) != 0
+        || copy_opt(opts->client_key, &s->client_key) != 0) {
+        aick_replay_redis_free(s);
+        return NULL;
+    }
+    if (s->use_tls) {
+        s->ssl_ctx = make_ssl_ctx(opts);
+        if (s->ssl_ctx == NULL) {
+            aick_replay_redis_free(s);
+            return NULL;
+        }
+    }
+    return s;
+}
+
+AICK_REPLAY_REDIS_STORE *aick_replay_redis_new(const char *host,
+                                               const char *port,
+                                               const char *key_prefix,
+                                               const char *password,
+                                               uint32_t default_ttl_seconds)
+{
+    AICK_REPLAY_REDIS_OPTS opts;
+
+    memset(&opts, 0, sizeof(opts));
+    opts.host = host;
+    opts.port = port;
+    opts.key_prefix = key_prefix;
+    opts.password = password;
+    opts.default_ttl_seconds = default_ttl_seconds;
+    return aick_replay_redis_new_ex(&opts);
+}
+
+void aick_replay_redis_free(AICK_REPLAY_REDIS_STORE *store)
+{
+    size_t i;
+
+    if (store == NULL)
+        return;
+    for (i = 0; i < store->npool; i++)
+        conn_close(&store->pool[i]);
+    store->npool = 0;
+    if (store->ssl_ctx != NULL)
+        SSL_CTX_free(store->ssl_ctx);
+    mutex_destroy(&store->lock);
+    free(store->host);
+    free(store->port);
+    free(store->key_prefix);
+    free(store->password);
+    free(store->ca_file);
+    free(store->client_cert);
+    free(store->client_key);
+    free(store);
+}
+
+static redis_conn conn_acquire(AICK_REPLAY_REDIS_STORE *s)
+{
+    redis_conn c;
+
+    c.fd = AICK_INVALID_SOCKET;
+    c.ssl = NULL;
+    mutex_lock(&s->lock);
+    if (s->npool > 0) {
+        c = s->pool[--s->npool];
+        s->pool[s->npool].fd = AICK_INVALID_SOCKET;
+        s->pool[s->npool].ssl = NULL;
+    }
+    mutex_unlock(&s->lock);
+    return c;
+}
+
+static void conn_release(AICK_REPLAY_REDIS_STORE *s, redis_conn c)
+{
+    int stored = 0;
+
+    if (c.fd == AICK_INVALID_SOCKET)
+        return;
+    mutex_lock(&s->lock);
+    if (s->npool < AICK_REDIS_POOL_SIZE) {
+        s->pool[s->npool++] = c;
+        stored = 1;
+    }
+    mutex_unlock(&s->lock);
+    if (!stored)
+        conn_close(&c);
+}
+
+static redis_conn conn_open(AICK_REPLAY_REDIS_STORE *s)
+{
+    redis_conn c;
+    char line[256];
+
+    c.fd = AICK_INVALID_SOCKET;
+    c.ssl = NULL;
+    c.fd = connect_tcp(s->host, s->port);
+    if (c.fd == AICK_INVALID_SOCKET)
+        return c;
+    if (s->use_tls) {
+        c.ssl = SSL_new(s->ssl_ctx);
+        if (c.ssl == NULL)
+            goto fail;
+        SSL_set_fd(c.ssl, (int)c.fd);
+        if (s->verify_peer) {
+            if (SSL_set_tlsext_host_name(c.ssl, s->host) != 1
+                || SSL_set1_host(c.ssl, s->host) != 1)
+                goto fail;
+        }
+        if (SSL_connect(c.ssl) != 1)
+            goto fail;
+    }
+    if (s->password != NULL) {
+        const char *auth_args[2];
+        auth_args[0] = "AUTH";
+        auth_args[1] = s->password;
+        if (redis_send_command(&c, auth_args, 2) != 0
+            || conn_read_line(&c, line, sizeof(line)) != 0
+            || strcmp(line, "+OK") != 0)
+            goto fail;
+    }
+    return c;
+fail:
+    conn_close(&c);
+    return c;
+}
+
 int aick_replay_redis_check(const unsigned char *nonce, size_t nonce_len,
                             uint32_t ttl_seconds, void *arg)
 {
     static const char hex[] = "0123456789abcdef";
     AICK_REPLAY_REDIS_STORE *s = arg;
-    AICK_SOCKET fd = AICK_INVALID_SOCKET;
     char *key = NULL;
     char msbuf[32];
     char line[256];
@@ -212,6 +429,7 @@ int aick_replay_redis_check(const unsigned char *nonce, size_t nonce_len,
     uint64_t ttl_ms;
     size_t i, klen;
     int ret = 0;
+    int attempt;
 #ifdef _WIN32
     WSADATA wsa;
     int wsa_started = 0;
@@ -239,41 +457,41 @@ int aick_replay_redis_check(const unsigned char *nonce, size_t nonce_len,
     snprintf(msbuf, sizeof(msbuf), "%llu", (unsigned long long)ttl_ms);
 
 #ifdef _WIN32
-    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0)
-        goto done;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
+        free(key);
+        return 0;
+    }
     wsa_started = 1;
 #endif
-    fd = connect_redis(s->host, s->port);
-    if (fd == AICK_INVALID_SOCKET)
-        goto done;
-    if (s->password != NULL) {
-        const char *auth_args[2];
-        auth_args[0] = "AUTH";
-        auth_args[1] = s->password;
-        if (redis_send_command(fd, auth_args, 2) != 0
-            || redis_read_line(fd, line, sizeof(line)) != 0
-            || strcmp(line, "+OK") != 0)
-            goto done;
-    }
-    {
+    for (attempt = 0; attempt < 2; attempt++) {
+        redis_conn c = conn_acquire(s);
+        int fresh = 0;
         const char *set_args[6];
+
+        if (c.fd == AICK_INVALID_SOCKET) {
+            c = conn_open(s);
+            if (c.fd == AICK_INVALID_SOCKET)
+                break;
+            fresh = 1;
+        }
         set_args[0] = "SET";
         set_args[1] = key;
         set_args[2] = "1";
         set_args[3] = "NX";
         set_args[4] = "PX";
         set_args[5] = msbuf;
-        if (redis_send_command(fd, set_args, 6) != 0)
-            goto done;
+        if (redis_send_command(&c, set_args, 6) == 0
+            && conn_read_line(&c, line, sizeof(line)) == 0) {
+            ret = strcmp(line, "+OK") == 0 ? 1 : 0;
+            conn_release(s, c);
+            break;
+        }
+        /* Stale pooled connection or network error: retry once fresh. */
+        conn_close(&c);
+        if (fresh)
+            break;
     }
-    if (redis_read_line(fd, line, sizeof(line)) != 0)
-        goto done;
-    /* +OK: fresh and recorded. Nil (-1/_-1) or error: replay/failure. */
-    ret = strcmp(line, "+OK") == 0 ? 1 : 0;
 
-done:
-    if (fd != AICK_INVALID_SOCKET)
-        AICK_CLOSE_SOCKET(fd);
 #ifdef _WIN32
     if (wsa_started)
         WSACleanup();

@@ -117,8 +117,35 @@ jobs:
           --health-retries 5
     steps:
       - uses: actions/checkout@v4
+      - name: Ensure OpenSSL development headers
+        run: |
+          if ! printf '#include <openssl/ssl.h>\n' | cc -x c -E - >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y libssl-dev
+          fi
       - name: Build and run Redis replay store test
         run: make test-redis
+      - name: Run Redis TLS replay store test
+        run: |
+          mkdir -p build
+          openssl req -x509 -newkey rsa:2048 -nodes \
+            -keyout build/redis-test.key -out build/redis-test.crt \
+            -days 1 -subj '/CN=localhost' \
+            -addext 'subjectAltName=DNS:localhost' \
+            -addext 'basicConstraints=critical,CA:TRUE' >/dev/null 2>&1
+          rm -f build/redis-tls.ready
+          python3 test/redis_mock_server.py --port 16381 --tls \
+            --cert build/redis-test.crt --key build/redis-test.key \
+            --ready-file build/redis-tls.ready &
+          mock_pid=$!
+          for i in $(seq 1 50); do
+            [ -f build/redis-tls.ready ] && break
+            sleep 0.1
+          done
+          ./build/replay_redis_test localhost 16381 tls build/redis-test.crt
+          rc=$?
+          kill "$mock_pid" 2>/dev/null || true
+          exit "$rc"
 
   windows-dll:
     runs-on: windows-latest

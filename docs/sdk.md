@@ -120,8 +120,9 @@ the .NET TLS 1.3 leg.
 - Default replay state is in-process (bounded cache, optional TTL via
   `AIC_replay_set_ttl()`). Multi-process/restart deduplication uses
   `AIC_replay_set_store()` with reference stores `aick_replay_file_*`
-  (single-host/shared filesystem) or `aick_replay_redis_*` (distributed Redis);
-  SQL designs are documented in `docs/policy.md`.
+  (single-host/shared filesystem) or `aick_replay_redis_*` (distributed Redis,
+  optional TLS via `aick_replay_redis_new_ex()`); SQL designs are documented in
+  `docs/policy.md`.
 - Enabling AIC verification via `SSL_CTX_set_aic_verify(..., flags != 0)` /
   `SSL_set_aic_verify` disables session cache, tickets and early data by
   default; the handshake paths also refuse resumption when AIC flags are set
