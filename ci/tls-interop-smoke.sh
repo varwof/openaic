@@ -12,6 +12,10 @@ if [ "$(uname -s)" = "Darwin" ] && [ -d "$PATCH_DIR" ]; then
     export DYLD_LIBRARY_PATH
 fi
 
+# By default the C peer requires TLS 1.3. macOS .NET (SslStream/SecureTransport)
+# supports TLS 1.2 only, so the .NET section relaxes the C peer to TLS 1.2.
+C_ALLOW_TLS12="${TLS_INTEROP_ALLOW_TLS12:-0}"
+
 if [ ! -f "$V/aic-good.pem" ]; then
     (cd test/vectors && go mod tidy && go run . -out out/)
 fi
@@ -46,7 +50,8 @@ run_c_client() {
     "$@" > "$server_log" 2>&1 &
     pid=$!
     port="$(wait_port "$server_log")"
-    ./build/tls_interop client "$port" "$V/aic-good.pem" "$V/user-principal.pem" \
+    TLS_INTEROP_ALLOW_TLS12="$C_ALLOW_TLS12" \
+        ./build/tls_interop client "$port" "$V/aic-good.pem" "$V/user-principal.pem" \
         > "$client_log" 2>&1 || { cat "$server_log" "$client_log"; exit 1; }
     wait "$pid" || { cat "$server_log"; exit 1; }
     cat "$server_log" "$client_log"
@@ -58,7 +63,8 @@ run_c_server() {
     name="$1"; server_log="build/$name-cserver.log"; client_log="build/$name-client.log"
     shift
     rm -f "$server_log" "$client_log"
-    ./build/tls_interop server "$V/aic-good.pem" "$V/aic-good-key.pem" \
+    TLS_INTEROP_ALLOW_TLS12="$C_ALLOW_TLS12" \
+        ./build/tls_interop server "$V/aic-good.pem" "$V/aic-good-key.pem" \
         "$V/aic-good.pem" "$V/user-principal.pem" > "$server_log" 2>&1 &
     pid=$!
     port="$(wait_port "$server_log")"
@@ -108,6 +114,12 @@ if command -v dotnet >/dev/null 2>&1; then
     dotnet build test/tls_interop_dotnet/TlsInterop.csproj -c Release \
         -o build/dotnet_interop --nologo > build/dotnet-build.log 2>&1 || {
         tail -40 build/dotnet-build.log; exit 1; }
+    if [ "$(uname -s)" = "Darwin" ]; then
+        echo ">> macOS .NET SslStream lacks TLS 1.3 server support; using TLS 1.2 for .NET interop"
+        C_ALLOW_TLS12=1
+        TLS_INTEROP_DOTNET_TLS12=1
+        export TLS_INTEROP_DOTNET_TLS12
+    fi
 
     echo "==> C client -> .NET server"
     run_c_client dotnet dotnet build/dotnet_interop/tls_interop_dotnet.dll \

@@ -22,6 +22,9 @@ internal static class Program
             return 2;
         }
         string mode = args[0];
+        bool useTls12 =
+            Environment.GetEnvironmentVariable("TLS_INTEROP_DOTNET_TLS12") == "1";
+        SslProtocols protocols = useTls12 ? SslProtocols.Tls12 : SslProtocols.Tls13;
         if (mode == "server")
         {
             var cert = X509Certificate2.CreateFromPemFile(args[1], args[2]);
@@ -35,7 +38,7 @@ internal static class Program
             await ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
             {
                 ServerCertificate = cert,
-                EnabledSslProtocols = SslProtocols.Tls13,
+                EnabledSslProtocols = protocols,
                 ClientCertificateRequired = false,
                 CertificateRevocationCheckMode = X509RevocationMode.NoCheck,
             });
@@ -76,7 +79,7 @@ internal static class Program
             {
                 TargetHost = "localhost",
                 ClientCertificates = new X509CertificateCollection { clientCert },
-                EnabledSslProtocols = SslProtocols.Tls13,
+                EnabledSslProtocols = protocols,
                 CertificateRevocationCheckMode = X509RevocationMode.NoCheck,
             });
             Console.WriteLine(

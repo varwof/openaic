@@ -20,6 +20,12 @@
 
 static X509 *g_principal = NULL;
 
+static int allow_tls12(void)
+{
+    const char *v = getenv("TLS_INTEROP_ALLOW_TLS12");
+    return v != NULL && v[0] == '1';
+}
+
 static X509 *load_cert(const char *path)
 {
     FILE *f = fopen(path, "rb");
@@ -68,7 +74,8 @@ static int do_client(int port, const char *ca_file, const char *principal_file)
 
     g_principal = load_cert(principal_file);
     if (ctx == NULL || ca == NULL || g_principal == NULL) goto end;
-    SSL_CTX_set_min_proto_version(ctx, TLS1_3_VERSION);
+    SSL_CTX_set_min_proto_version(ctx, allow_tls12() ? TLS1_2_VERSION
+                                                     : TLS1_3_VERSION);
     SSL_CTX_set_max_proto_version(ctx, TLS1_3_VERSION);
     X509_STORE_add_cert(SSL_CTX_get_cert_store(ctx), ca);
     SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, NULL);
@@ -129,7 +136,8 @@ static int do_server(const char *cert_file, const char *key_file,
 
     ctx = SSL_CTX_new(TLS_server_method());
     if (ctx == NULL) goto end;
-    SSL_CTX_set_min_proto_version(ctx, TLS1_3_VERSION);
+    SSL_CTX_set_min_proto_version(ctx, allow_tls12() ? TLS1_2_VERSION
+                                                     : TLS1_3_VERSION);
     SSL_CTX_set_max_proto_version(ctx, TLS1_3_VERSION);
     if (SSL_CTX_use_certificate(ctx, cert) != 1
         || SSL_CTX_use_PrivateKey(ctx, key) != 1)
