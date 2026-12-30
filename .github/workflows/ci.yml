@@ -35,6 +35,8 @@ jobs:
           dotnet-version: '8.0.x'
       - name: Fetch Go reference types
         run: git clone --depth 1 https://github.com/varwof/types.git ../types
+      - name: Fetch CLC reference corpus
+        run: git clone --depth 1 https://github.com/varwof/capability.git ../capability
       - name: Patch baseline check
         run: make check-patch
       - name: Public SDK tests
