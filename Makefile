@@ -349,12 +349,15 @@ dist-sdk: sdk-libs
 	@echo ">> wrote $(DIST_DIR)/$(DIST_NAME).tar.gz (+ .sha256 + .cdx.json)"
 
 .PHONY: sign-dist
-sign-dist: dist-sdk
+sign-dist:
 	@test -n "$(SIGNING_KEY)" || { echo "ERROR: set SIGNING_KEY=<gpg key id or fingerprint>"; exit 1; }
+	@test -f $(DIST_DIR)/$(DIST_NAME).tar.gz || { echo "ERROR: $(DIST_DIR)/$(DIST_NAME).tar.gz missing; run make dist-sdk first"; exit 1; }
 	@command -v gpg >/dev/null 2>&1 || { echo "ERROR: gpg not found"; exit 1; }
-	@gpg --batch --yes --local-user "$(SIGNING_KEY)" --armor --detach-sign \
-		--output $(DIST_DIR)/$(DIST_NAME).tar.gz.asc \
-		$(DIST_DIR)/$(DIST_NAME).tar.gz
+	@if [ -n "$$GPG_PASSPHRASE" ]; then \
+		gpg --batch --yes --pinentry-mode loopback --passphrase "$$GPG_PASSPHRASE" --local-user "$(SIGNING_KEY)" --armor --detach-sign --output $(DIST_DIR)/$(DIST_NAME).tar.gz.asc $(DIST_DIR)/$(DIST_NAME).tar.gz; \
+	else \
+		gpg --batch --yes --local-user "$(SIGNING_KEY)" --armor --detach-sign --output $(DIST_DIR)/$(DIST_NAME).tar.gz.asc $(DIST_DIR)/$(DIST_NAME).tar.gz; \
+	fi
 	@echo ">> wrote $(DIST_DIR)/$(DIST_NAME).tar.gz.asc"
 
 .PHONY: bench

@@ -5,7 +5,7 @@ set -eu
 cd "$(dirname "$0")/.."
 SBOM="${1:?sbom path required}"
 INFO="${2:?build info path required}"
-VERSION="$(sed -n 's/^OPENAIC_VERSION[[:space:]]*?*=[[:space:]]*//p' config.mk)"
+VERSION="${OPENAIC_VERSION:-$(sed -n 's/^OPENAIC_VERSION[[:space:]]*?*=[[:space:]]*//p' config.mk)}"
 OPENSSL_VERSION="$(sed -n 's/^OPENSSL_VERSION[[:space:]]*:=[[:space:]]*//p' config.mk)"
 PATCH_FILE="${PATCH_FILE:-$(sed -n 's/^PATCH_FILE[[:space:]]*:=[[:space:]]*//p' config.mk)}"
 TARBALL="${OPENSSL_TARBALL:-openssl-${OPENSSL_VERSION}.tar.gz}"

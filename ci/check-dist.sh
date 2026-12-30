@@ -4,7 +4,7 @@ set -eu
 
 cd "$(dirname "$0")/.."
 TOP="$PWD"
-VERSION="$(sed -n 's/^OPENAIC_VERSION[[:space:]]*?*=[[:space:]]*//p' config.mk)"
+VERSION="${OPENAIC_VERSION:-$(sed -n 's/^OPENAIC_VERSION[[:space:]]*?*=[[:space:]]*//p' config.mk)}"
 TAR="$TOP/build/dist/openaic-${VERSION}.tar.gz"
 SHA="$TAR.sha256"
 

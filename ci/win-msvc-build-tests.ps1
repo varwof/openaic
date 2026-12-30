@@ -9,20 +9,17 @@ param(
     [Parameter(Mandatory = $true)][string]$Root,
     [Parameter(Mandatory = $true)][string]$OpenSSLDir,
     [string]$OutDir = '',
-    [string]$VC = 'C:\Tools\VS2013',
+    [string]$VC = '',
     [string]$WindowsKits = '',
     [string]$Vectors = '',
     [switch]$Run
 )
+. (Join-Path $PSScriptRoot 'win-msvc-env.ps1')
 $ErrorActionPreference = 'Stop'
 if (-not $OutDir) { $OutDir = Join-Path $Root 'bin' }
-if (-not $WindowsKits) { $WindowsKits = Join-Path $VC 'WindowsKits\8.1' }
 if (-not $Vectors) { $Vectors = Join-Path $Root 'test\vectors\out' }
 
-$env:INCLUDE = "$VC\include;$WindowsKits\Include\um;$WindowsKits\Include\shared;$WindowsKits\Include\winrt"
-$env:LIB = "$VC\lib\amd64;$WindowsKits\Lib\winv6.3\um\x64"
-$env:PATH = "$VC\bin\amd64;$VC\bin;$WindowsKits\bin\x64;$env:PATH"
-$env:VSLANG = '1033'
+$null = Initialize-MsvcEnvironment -VC $VC -WindowsKits $WindowsKits
 
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 foreach ($dllName in @('libcrypto-3-x64-aic.dll', 'libssl-3-x64-aic.dll')) {

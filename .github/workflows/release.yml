@@ -1,0 +1,124 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+      - '3.5.10+aic.*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    env:
+      REQUIRE_TLS_INTEROP: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Fetch Go reference types
+        run: git clone --depth 1 https://github.com/varwof/types.git ../types
+      - name: Fetch CLC reference corpus
+        run: git clone --depth 1 https://github.com/varwof/capability.git ../capability
+      - name: Determine release version
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          case "$tag" in
+            refs/tags/*) ;;
+          esac
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            ver="$(sed -n 's/^OPENAIC_VERSION[[:space:]]*?*=[[:space:]]*//p' config.mk)"
+          else
+            ver="${tag#v}"
+          fi
+          echo "OPENAIC_VERSION=$ver" >> "$GITHUB_ENV"
+          echo "release version: $ver"
+      - name: Patch baseline check
+        run: make check-patch
+      - name: Full public test suite
+        run: make test-all
+      - name: OpenSSL targeted tests
+        run: make test-openssl
+      - name: ABI snapshot
+        run: make check-abi
+      - name: SDK consumer smoke
+        run: make test-sdk
+      - name: SDK dist archive and smoke
+        run: make check-dist
+      - name: Sign distribution (optional)
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          if [ -z "${GPG_PRIVATE_KEY:-}" ]; then
+            echo "GPG_PRIVATE_KEY secret not configured; leaving dist unsigned"
+            exit 0
+          fi
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          rm -rf "$GNUPGHOME"
+          mkdir -m 700 "$GNUPGHOME"
+          printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
+          fpr="$(gpg --with-colons --list-secret-keys |
+            awk -F: '/^fpr:/{print $10; exit}')"
+          make sign-dist SIGNING_KEY="$fpr"
+          gpg --batch --verify \
+            "build/dist/openaic-${OPENAIC_VERSION}.tar.gz.asc" \
+            "build/dist/openaic-${OPENAIC_VERSION}.tar.gz"
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: openaic-${{ env.OPENAIC_VERSION }}
+          path: |
+            build/dist/openaic-*.tar.gz
+            build/dist/openaic-*.tar.gz.sha256
+            build/dist/openaic-*.cdx.json
+          if-no-files-found: error
+      - name: Upload release signatures
+        uses: actions/upload-artifact@v4
+        with:
+          name: openaic-${{ env.OPENAIC_VERSION }}-signatures
+          path: build/dist/openaic-*.tar.gz.asc
+          if-no-files-found: ignore
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          extra=()
+          if ls build/dist/openaic-*.tar.gz.asc >/dev/null 2>&1; then
+            extra+=(build/dist/openaic-*.tar.gz.asc)
+          fi
+          gh release create "$GITHUB_REF_NAME" \
+            build/dist/openaic-*.tar.gz \
+            build/dist/openaic-*.tar.gz.sha256 \
+            build/dist/openaic-*.cdx.json \
+            "${extra[@]}" \
+            --title "openaic $OPENAIC_VERSION" \
+            --generate-notes
+
+  sanitizers:
+    runs-on: ubuntu-24.04
+    env:
+      CC: gcc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Fetch Go reference types
+        run: git clone --depth 1 https://github.com/varwof/types.git ../types
+      - name: ASan/UBSan AIC suite
+        run: make test-asan
+      - name: Short fuzz smoke
+        run: make test-fuzz
