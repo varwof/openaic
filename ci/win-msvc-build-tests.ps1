@@ -19,7 +19,7 @@ $ErrorActionPreference = 'Stop'
 if (-not $OutDir) { $OutDir = Join-Path $Root 'bin' }
 if (-not $Vectors) { $Vectors = Join-Path $Root 'test\vectors\out' }
 
-$null = Initialize-MsvcEnvironment -VC $VC -WindowsKits $WindowsKits
+$msvcInfo = Initialize-MsvcEnvironment -VC $VC -WindowsKits $WindowsKits
 
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 foreach ($dllName in @('libcrypto-3-x64-aic.dll', 'libssl-3-x64-aic.dll')) {
@@ -31,10 +31,10 @@ foreach ($dllName in @('libcrypto-3-x64-aic.dll', 'libssl-3-x64-aic.dll')) {
 $common = @(
     '/nologo', '/TC', '/O2', '/MT', '/W3', '/wd4996', '/wd4267',
     '/D_CRT_SECURE_NO_WARNINGS', '/D_CRT_NONSTDC_NO_WARNINGS',
-    '/Dsnprintf=_snprintf', '/Dstrdup=_strdup',
     "/I$Root\lib", "/I$Root\lib\cjson", "/I$Root\src",
     "/I$OpenSSLDir\include", "/I$OpenSSLDir"
 )
+if ($msvcInfo.IsLegacy) { $common += @('/Dsnprintf=_snprintf', '/Dstrdup=_strdup') }
 $libs = @(
     "$OpenSSLDir\libcrypto-aic.lib", "$OpenSSLDir\libssl-aic.lib",
     'ws2_32.lib', 'crypt32.lib', 'userenv.lib', 'advapi32.lib',

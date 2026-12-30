@@ -14,7 +14,7 @@ param(
 . (Join-Path $PSScriptRoot 'win-msvc-env.ps1')
 $ErrorActionPreference = 'Stop'
 if (-not $OutDir) { $OutDir = Join-Path $Root 'bin' }
-$null = Initialize-MsvcEnvironment -VC $VC -WindowsKits $WindowsKits
+$msvcInfo = Initialize-MsvcEnvironment -VC $VC -WindowsKits $WindowsKits
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 Set-Location $Root
 
@@ -28,10 +28,11 @@ function Write-Def([string]$name, [string]$symbolsFile, [string]$defFile) {
 $common = @(
     '/nologo', '/TC', '/O2', '/MT', '/W3', '/wd4996', '/wd4267',
     '/D_CRT_SECURE_NO_WARNINGS', '/D_CRT_NONSTDC_NO_WARNINGS',
-    '/Dsnprintf=_snprintf', '/Dstrdup=_strdup', '/DAICK_HAVE_OPENSSL',
+    '/DAICK_HAVE_OPENSSL',
     "/I$Root\lib", "/I$Root\lib\cjson", "/I$Root\src", "/I$Root\clc",
     "/I$OpenSSLDir\include", "/I$OpenSSLDir"
 )
+if ($msvcInfo.IsLegacy) { $common += @('/Dsnprintf=_snprintf', '/Dstrdup=_strdup') }
 $wsLibs = @('ws2_32.lib', 'crypt32.lib', 'userenv.lib', 'advapi32.lib',
             'wsock32.lib', 'gdi32.lib', 'ole32.lib', 'bcrypt.lib', 'user32.lib')
 $osslLibs = @("$OpenSSLDir\libcrypto-aic.lib", "$OpenSSLDir\libssl-aic.lib")
