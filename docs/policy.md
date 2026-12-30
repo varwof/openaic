@@ -48,10 +48,12 @@ behaviour in `docs/verify.md` and the SDK notes in `docs/sdk.md`.
   TTL (`AIC_replay_set_ttl`). Set the TTL to at least the DA validity/acceptance
   window.
 - Principal certificate lifecycle: AIC verifies the principal certificate's
-  validity window, but the principal callback/trust store must also validate
-  the principal chain and its revocation status (CRL/OCSP) and rotate trust
-  anchors deliberately. Leaf revocation follows OpenSSL chain verification
-  (`X509_V_FLAG_CRL_CHECK` + CRLs in the store).
+  validity window; the reference helper `aick_principal_store_*` /
+  `aick_principal_lookup()` (`<openaic/aick_principal.h>`) additionally
+  validates chain/CRL/optional OCSP. Production deployments can use it or
+  replace it with their PKI callback; trust anchors and rotation remain a
+  deployment responsibility. Leaf revocation follows OpenSSL chain
+  verification (`X509_V_FLAG_CRL_CHECK` + CRLs in the store).
 - Multi-instance or restart-surviving deployments must provide an external
   store through `AIC_replay_set_store()`; callback errors are fail-closed.
   The store is responsible for atomic check-and-insert and expiry.

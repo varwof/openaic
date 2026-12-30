@@ -70,4 +70,8 @@ $CC $SAN $INC -o "$ASAN_DIR/bin/replay_store_test" test/replay_store_test.c \
 $CC $SAN $INC -o "$ASAN_DIR/bin/aic_lifecycle_test" test/aic_lifecycle_test.c $LIB
 "$ASAN_DIR/bin/aic_lifecycle_test" test/vectors/out
 
+$CC $SAN $INC -o "$ASAN_DIR/bin/principal_store_test" test/principal_store_test.c \
+    src/aick_principal.c $LIB
+"$ASAN_DIR/bin/principal_store_test" test/vectors/out
+
 echo ">> ASan/UBSan AIC tests OK"

@@ -136,6 +136,10 @@ callback/trust-store responsibility.
 
 Leaf certificate revocation is handled by OpenSSL's normal chain checks with
 `X509_V_FLAG_CRL_CHECK` (and CRLs in the store), including AIC leaves.
+A reference principal lookup helper is provided in
+`<openaic/aick_principal.h>`: it matches `keyHash`, verifies the principal
+chain/validity with `X509_STORE`, supports CRLs via `X509_V_FLAG_CRL_CHECK`
+and an optional single OCSP response (`OCSP_basic_verify` + status/validity).
 
 ## Nonce anti-replay
 

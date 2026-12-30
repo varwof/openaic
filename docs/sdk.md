@@ -54,7 +54,11 @@ SSL_CTX_set_aic_verify(ctx, AIC_VERIFY_DEFAULT | AIC_VERIFY_REQUIRE);
 ```
 
 For principal lookup, configure `X509_STORE_set_aic_principal_cb()` on the
-store used for verification. For replay protection, configure
+store used for verification. A reference helper in
+`<openaic/aick_principal.h>` (`aick_principal_store_new/add_trust/add_cert/
+add_crl/set_ocsp_der` + `aick_principal_lookup`) validates candidate principals
+against a trust store (chain, validity, CRL and optional single OCSP response)
+before returning them. For replay protection, configure
 `X509_STORE_set_aic_replay()` with an `AIC_REPLAY_CTX`; use
 `AIC_replay_set_store()` for an external/persistent replay store and
 `SSL_CTX_set_aic_resumption_policy(ctx, AIC_RESUMPTION_DISABLE)` when every
