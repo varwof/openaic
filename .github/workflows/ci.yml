@@ -104,7 +104,7 @@ jobs:
             -OutDir (Join-Path $root 'build\win-msvc\bin') -Run
 
   macos:
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
