@@ -6,10 +6,14 @@ vectors):
 
 1. **MinGW-w64 cross-build** (`make win-cross` on Linux, `ci/win-cross-build.sh`):
    static patched OpenSSL + AIC test binaries.
-2. **MSVC 2013 (VS2013 portable, x64)** native static build, via
-   `ci/win-msvc-build-tests.ps1`.
+2. **MSVC (VS2013 and VS2022) x64** native builds, via
+   `ci/win-msvc-build-tests.ps1` (static tests),
+   `ci/win-msvc-build-dlls.ps1` (DLLs + consumer smoke) and
+   `ci/win-msvc-dist.ps1` (SDK zip).
 
-Neither is a DLL/installer release yet.
+GitHub Actions runs both `windows` (seven MSVC C test suites) and
+`windows-dll` (shared patched OpenSSL + `openaic*.dll` + DLL consumer smoke);
+the release workflow packages `openaic-<version>-windows-x64.zip`.
 
 ## MSVC build procedure (tested with VS2013 18.00)
 
@@ -101,8 +105,22 @@ suites; `win-msvc-build-dlls.ps1` also builds and runs the SDK DLL consumer
 The same suites also passed with the MinGW-w64 cross-build on Windows Server
 2022 (ws2022).
 
+## Windows SDK zip (preview)
+
+`ci/win-msvc-dist.ps1` assembles `openaic-<version>-windows-x64.zip` with:
+
+- `include/openssl/*.h` (patched OpenSSL headers) and `include/openaic/*.h`
+- `lib/libcrypto-aic.lib`, `lib/libssl-aic.lib` (import libraries) and
+  `openaic.lib`/`openaic-clc.lib`/`openaic-cjson.lib`
+- `bin/libcrypto-3-x64-aic.dll`, `bin/libssl-3-x64-aic.dll`,
+  `bin/openaic*.dll` and `bin/openaic-tool.exe`
+- `share/doc/openaic/` docs, `BUILD-INFO.txt`, `SBOM.json`
+
+and writes a `.zip.sha256` and CycloneDX `.cdx.json`.
+
 ## Not yet supported on Windows
 
 - MSVC installer/pdb signing;
 - `aick_nonce_file` has no Windows multi-process file lock yet (single-process only);
-- Windows-native socket/TLS interop test (CI runs the seven MSVC C tests only).
+- Windows-native socket/TLS interop test (CI currently runs the seven MSVC C
+  tests and the DLL consumer smoke).

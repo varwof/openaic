@@ -131,3 +131,8 @@ the .NET TLS 1.3 leg.
 - Release gate: `make check-patch`, `make test-all`, `make test-openssl`,
   `make test-sdk`, `make check-abi`, `make check-dist`, `make test-asan`,
   `make test-fuzz`, and `make test-full` for an OpenSSL release/rebase.
+- Release artifacts (GitHub Release / workflow artifact `openaic-<version>`):
+  `openaic-<version>-linux-x86_64.tar.gz`,
+  `openaic-<version>-macos-arm64.tar.gz`,
+  `openaic-<version>-windows-x64.zip`, each with `.sha256` and `.cdx.json`;
+  `.asc` signatures are added when `GPG_PRIVATE_KEY` is configured.
