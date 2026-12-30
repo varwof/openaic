@@ -45,8 +45,8 @@ clc_json_key_present
 clc_map_and_match
 clc_match
 clc_material_field_digest
-clc_materialize_defaults
 clc_material_projection
+clc_materialize_defaults
 clc_normalize_for_domains
 clc_operation_clear
 clc_operation_init

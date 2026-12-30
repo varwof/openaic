@@ -10,10 +10,10 @@ aick_cert_to_jwks_json
 aick_hex_encode
 aick_jose_alg_for_pkey
 aick_jose_alg_for_spki
-aick_jwks_find_by_binding
-aick_jwks_find_key
 aick_jwk_thumbprint
 aick_jwk_to_pkey
+aick_jwks_find_by_binding
+aick_jwks_find_key
 aick_jws_clear
 aick_jws_split
 aick_jws_verify

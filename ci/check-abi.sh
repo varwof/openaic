@@ -17,14 +17,15 @@ check_list() {
     fi
     got="$(mktemp)"
     nm -D --defined-only "$lib" | awk '{print $3}' | sed 's/@@.*//' |
-        grep -E "$pattern" | sort -u > "$got"
-    if ! diff -u "$want_file" "$got" >/tmp/openaic-abi-diff.txt; then
+        grep -E "$pattern" | LC_ALL=C sort -u > "$got"
+    LC_ALL=C sort -u "$want_file" > "$got.want"
+    if ! diff -u "$got.want" "$got" >/tmp/openaic-abi-diff.txt; then
         echo "ERROR: exported ABI differs for $lib (update $want_file if intentional)" >&2
         cat /tmp/openaic-abi-diff.txt >&2
-        rm -f "$got"
+        rm -f "$got" "$got.want"
         exit 1
     fi
-    rm -f "$got"
+    rm -f "$got" "$got.want"
     if [ "$check_version" = "1" ]; then
         bad="$(nm -D --defined-only --with-symbol-versions "$lib" |
             awk '{print $3}' | grep -E "$pattern" |

@@ -38,7 +38,6 @@ cJSON_DetachItemFromObject
 cJSON_DetachItemFromObjectCaseSensitive
 cJSON_DetachItemViaPointer
 cJSON_Duplicate
-cJSON_free
 cJSON_GetArrayItem
 cJSON_GetArraySize
 cJSON_GetErrorPtr
@@ -59,7 +58,6 @@ cJSON_IsObject
 cJSON_IsRaw
 cJSON_IsString
 cJSON_IsTrue
-cJSON_malloc
 cJSON_Minify
 cJSON_Parse
 cJSON_ParseWithLength
@@ -76,3 +74,5 @@ cJSON_ReplaceItemViaPointer
 cJSON_SetNumberHelper
 cJSON_SetValuestring
 cJSON_Version
+cJSON_free
+cJSON_malloc
