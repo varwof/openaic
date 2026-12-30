@@ -102,3 +102,19 @@ jobs:
           .\ci\win-msvc-build-tests.ps1 -Root $root `
             -OpenSSLDir (Join-Path $root 'build\win-msvc\openssl') `
             -OutDir (Join-Path $root 'build\win-msvc\bin') -Run
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Fetch Go reference types
+        run: git clone --depth 1 https://github.com/varwof/types.git ../types
+      - name: Fetch CLC reference corpus
+        run: git clone --depth 1 https://github.com/varwof/capability.git ../capability
+      - name: Patch baseline check
+        run: make check-patch
+      - name: Public SDK tests
+        run: make test-all
