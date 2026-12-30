@@ -326,8 +326,8 @@ sdk-libs: $(PATCH_DIR)/libcrypto-aic.a $(PATCH_DIR)/libssl-aic.a
 	@$(CC) $(OPENAIC_CFLAGS) -c clc/clc_digest.c -o build/sdk/clc_digest.o
 	@$(CC) $(OPENAIC_CFLAGS) -c clc/clc_time.c -o build/sdk/clc_time.o
 	@$(CC) $(OPENAIC_CFLAGS) -c clc/clc_action.c -o build/sdk/clc_action.o
-	@$(AR) rcs build/sdk/libopenaic-clc.a build/sdk/clc.o build/sdk/jcs.o build/sdk/clc_profile_util.o build/sdk/clc_digest.o build/sdk/clc_time.o build/sdk/clc_action.o
-	@$(CC) $(SDK_SHARED_FLAG) -fPIC -o build/sdk/libopenaic-clc.$(SDK_SHLIB_EXT) build/sdk/clc.o build/sdk/jcs.o build/sdk/clc_profile_util.o build/sdk/clc_digest.o build/sdk/clc_time.o build/sdk/clc_action.o -Lbuild/sdk -lopenaic-cjson -lm $(call SDK_SHLIB_ID,libopenaic-clc)
+	@$(AR) rcs build/sdk/libopenaic-clc.a build/sdk/clc.o build/sdk/jcs.o build/sdk/clc_profile_util.o build/sdk/clc_digest.o build/sdk/clc_time.o build/sdk/clc_action.o build/sdk/aick_digest.o
+	@$(CC) $(SDK_SHARED_FLAG) -fPIC -o build/sdk/libopenaic-clc.$(SDK_SHLIB_EXT) build/sdk/clc.o build/sdk/jcs.o build/sdk/clc_profile_util.o build/sdk/clc_digest.o build/sdk/clc_time.o build/sdk/clc_action.o build/sdk/aick_digest.o -Lbuild/sdk -lopenaic-cjson -lm $(call SDK_SHLIB_ID,libopenaic-clc)
 	@ln -sf libopenaic-clc.$(SDK_SHLIB_EXT) build/sdk/libopenaic-clc.$(SDK_DEV_EXT)
 	@$(CC) -o build/openaic-tool cmd/openaic-tool/main.c build/sdk/libopenaic.a build/sdk/libopenaic-clc.a build/sdk/libopenaic-cjson.a \
 		$(OPENAIC_CFLAGS) $(OPENAIC_TOOL_LDFLAGS) -lcrypto-aic -lssl-aic -lm -Wall -Wextra -O2

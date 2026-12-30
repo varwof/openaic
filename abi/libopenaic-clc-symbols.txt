@@ -1,3 +1,7 @@
+aick_b64std_decode
+aick_b64std_encode
+aick_hex_encode
+aick_sha256
 clc_action_id_clear
 clc_action_id_init
 clc_action_id_parse
