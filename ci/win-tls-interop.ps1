@@ -83,7 +83,7 @@ function Stop-Peer($p) {
 function Check-Content([string]$path, [string]$pattern, [string]$label) {
     if (-not (Test-Path $path)) { throw "missing log $path" }
     $text = Get-Content $path -Raw
-    if ($text -notmatch $pattern) {
+    if ($text -notmatch ("(?m)" + $pattern)) {
         Show-Log $path
         throw "$label missing $pattern"
     }

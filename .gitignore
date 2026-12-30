@@ -15,3 +15,5 @@
 # .NET interop helper build artifacts
 test/tls_interop_dotnet/obj/
 test/tls_interop_dotnet/bin/
+test/sdk_interop_dotnet/obj/
+test/sdk_interop_dotnet/bin/

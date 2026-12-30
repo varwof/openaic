@@ -105,6 +105,12 @@ use `@rpath` as well. On macOS, .NET `SslStream` uses SecureTransport, which
 lacks TLS 1.3 support, so the .NET leg negotiates TLS 1.2; Linux CI validates
 the .NET TLS 1.3 leg.
 
+Real-SDK interop CI (`sdk-interop`) checks out the sibling
+`varwof/aic-lib-java` and `varwof/aic-lib-dotnet` repositories and runs their
+actual AIC SDKs against openaic/Go-generated certificates, DelegationAuth,
+PQC/Composite certificate-chain and signature corpora (`make test-sdk-interop`).
+The standard-library TLS peers remain separate transport-level tests.
+
 ## Deployment and release notes (preview)
 
 - Critical AIC is verified automatically during `X509_verify_cert()` / TLS;

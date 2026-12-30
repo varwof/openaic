@@ -286,6 +286,10 @@ test-postgres:
 test-mysql:
 	@sh ci/mysql-replay-smoke.sh
 
+.PHONY: test-sdk-interop
+test-sdk-interop:
+	@sh ci/real-sdk-interop.sh
+
 .PHONY: test-full
 test-full: $(PATCH_DIR)/libcrypto-aic.a $(PATCH_DIR)/libssl-aic.a
 	@$(MAKE) -C $(PATCH_DIR) -j"$(NPROC)" test \

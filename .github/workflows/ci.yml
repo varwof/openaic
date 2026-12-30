@@ -121,6 +121,34 @@ jobs:
           .\ci\win-tls-interop.ps1 -Root $root `
             -TlsInteropExe (Join-Path $root 'build\win-msvc\bin\tls_interop.exe')
 
+  sdk-interop:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Fetch Go reference types
+        run: git clone --depth 1 https://github.com/varwof/types.git ../types
+      - name: Fetch real Java and .NET SDKs
+        run: |
+          git clone --depth 1 https://github.com/varwof/aic-lib-java.git ../aic-lib-java
+          git clone --depth 1 https://github.com/varwof/aic-lib-dotnet.git ../aic-lib-dotnet
+      - name: Generate test vectors
+        run: |
+          cd test/vectors
+          go mod tidy
+          go run . -out out/
+      - name: Run real Java/.NET SDK interop
+        run: make test-sdk-interop
+
   sql-postgres:
     runs-on: ubuntu-24.04
     services:
