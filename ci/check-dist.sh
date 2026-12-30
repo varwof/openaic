@@ -7,7 +7,8 @@ cd "$SCRIPT_DIR/.."
 . "$SCRIPT_DIR/sha256-compat.sh"
 TOP="$PWD"
 VERSION="${OPENAIC_VERSION:-$(sed -n 's/^OPENAIC_VERSION[[:space:]]*?*=[[:space:]]*//p' config.mk)}"
-TAR="$TOP/build/dist/openaic-${VERSION}.tar.gz"
+DIST_TAG="${DIST_TAG:-}"
+TAR="$TOP/build/dist/openaic-${VERSION}${DIST_TAG}.tar.gz"
 SHA="$TAR.sha256"
 
 if [ ! -f "$TAR" ]; then

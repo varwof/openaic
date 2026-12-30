@@ -11,10 +11,30 @@ permissions:
   contents: write
 
 jobs:
+  metadata:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        shell: bash
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            ver="$(sed -n 's/^OPENAIC_VERSION[[:space:]]*?*=[[:space:]]*//p' config.mk)"
+          else
+            ver="${GITHUB_REF_NAME#v}"
+          fi
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "release version: $ver"
+
   verify:
+    needs: metadata
     runs-on: ubuntu-24.04
     env:
       REQUIRE_TLS_INTEROP: '1'
+      OPENAIC_VERSION: ${{ needs.metadata.outputs.version }}
+      DIST_TAG: -linux-x86_64
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -31,19 +51,6 @@ jobs:
         run: git clone --depth 1 https://github.com/varwof/types.git ../types
       - name: Fetch CLC reference corpus
         run: git clone --depth 1 https://github.com/varwof/capability.git ../capability
-      - name: Determine release version
-        run: |
-          tag="${GITHUB_REF_NAME}"
-          case "$tag" in
-            refs/tags/*) ;;
-          esac
-          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
-            ver="$(sed -n 's/^OPENAIC_VERSION[[:space:]]*?*=[[:space:]]*//p' config.mk)"
-          else
-            ver="${tag#v}"
-          fi
-          echo "OPENAIC_VERSION=$ver" >> "$GITHUB_ENV"
-          echo "release version: $ver"
       - name: Patch baseline check
         run: make check-patch
       - name: Full public test suite
@@ -56,56 +63,15 @@ jobs:
         run: make test-sdk
       - name: SDK dist archive and smoke
         run: make check-dist
-      - name: Sign distribution (optional)
-        env:
-          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
-          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
-        run: |
-          if [ -z "${GPG_PRIVATE_KEY:-}" ]; then
-            echo "GPG_PRIVATE_KEY secret not configured; leaving dist unsigned"
-            exit 0
-          fi
-          export GNUPGHOME="$RUNNER_TEMP/gnupg"
-          rm -rf "$GNUPGHOME"
-          mkdir -m 700 "$GNUPGHOME"
-          printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
-          fpr="$(gpg --with-colons --list-secret-keys |
-            awk -F: '/^fpr:/{print $10; exit}')"
-          make sign-dist SIGNING_KEY="$fpr"
-          gpg --batch --verify \
-            "build/dist/openaic-${OPENAIC_VERSION}.tar.gz.asc" \
-            "build/dist/openaic-${OPENAIC_VERSION}.tar.gz"
-      - name: Upload release artifacts
+      - name: Upload Linux dist
         uses: actions/upload-artifact@v4
         with:
-          name: openaic-${{ env.OPENAIC_VERSION }}
+          name: dist-linux-x86_64
           path: |
             build/dist/openaic-*.tar.gz
             build/dist/openaic-*.tar.gz.sha256
             build/dist/openaic-*.cdx.json
           if-no-files-found: error
-      - name: Upload release signatures
-        uses: actions/upload-artifact@v4
-        with:
-          name: openaic-${{ env.OPENAIC_VERSION }}-signatures
-          path: build/dist/openaic-*.tar.gz.asc
-          if-no-files-found: ignore
-      - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          extra=()
-          if ls build/dist/openaic-*.tar.gz.asc >/dev/null 2>&1; then
-            extra+=(build/dist/openaic-*.tar.gz.asc)
-          fi
-          gh release create "$GITHUB_REF_NAME" \
-            build/dist/openaic-*.tar.gz \
-            build/dist/openaic-*.tar.gz.sha256 \
-            build/dist/openaic-*.cdx.json \
-            "${extra[@]}" \
-            --title "openaic $OPENAIC_VERSION" \
-            --generate-notes
 
   sanitizers:
     runs-on: ubuntu-24.04
@@ -122,3 +88,153 @@ jobs:
         run: make test-asan
       - name: Short fuzz smoke
         run: make test-fuzz
+
+  macos-dist:
+    needs: metadata
+    runs-on: macos-26
+    env:
+      REQUIRE_TLS_INTEROP: '1'
+      OPENAIC_VERSION: ${{ needs.metadata.outputs.version }}
+      DIST_TAG: -macos-arm64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Fetch Go reference types
+        run: git clone --depth 1 https://github.com/varwof/types.git ../types
+      - name: Fetch CLC reference corpus
+        run: git clone --depth 1 https://github.com/varwof/capability.git ../capability
+      - name: Patch baseline check
+        run: make check-patch
+      - name: Public SDK tests
+        run: make test-all
+      - name: SDK consumer smoke
+        run: make test-sdk
+      - name: ABI snapshot
+        run: make check-abi
+      - name: SDK dist archive and smoke
+        run: make check-dist
+      - name: Upload macOS dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos-arm64
+          path: |
+            build/dist/openaic-*.tar.gz
+            build/dist/openaic-*.tar.gz.sha256
+            build/dist/openaic-*.cdx.json
+          if-no-files-found: error
+
+  windows-dist:
+    needs: metadata
+    runs-on: windows-latest
+    env:
+      OPENAIC_VERSION: ${{ needs.metadata.outputs.version }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ensure native Windows Perl
+        run: |
+          . .\ci\win-msvc-env.ps1
+          $perl = Resolve-NativePerl
+          if (-not $perl) {
+            choco install strawberryperl -y --no-progress
+            $perl = Resolve-NativePerl
+          }
+          if (-not $perl) { throw 'no native Windows Perl available' }
+          Write-Host "Using Perl: $perl"
+      - name: Build patched OpenSSL (MSVC shared)
+        run: .\ci\win-msvc-build-openssl.ps1 -BuildDir build\win-msvc\openssl-shared -Shared
+      - name: Build SDK DLLs and consumer
+        run: |
+          $root = (Get-Location).Path
+          .\ci\win-msvc-build-dlls.ps1 -Root $root `
+            -OpenSSLDir (Join-Path $root 'build\win-msvc\openssl-shared') `
+            -OutDir (Join-Path $root 'build\win-msvc\bin-dll')
+      - name: Package Windows SDK zip
+        run: |
+          $root = (Get-Location).Path
+          .\ci\win-msvc-dist.ps1 -Root $root `
+            -OpenSSLDir (Join-Path $root 'build\win-msvc\openssl-shared') `
+            -BinDir (Join-Path $root 'build\win-msvc\bin-dll') `
+            -OutDir (Join-Path $root 'build\win-msvc\dist') `
+            -Version "$env:OPENAIC_VERSION"
+      - name: Upload Windows dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows-x64
+          path: |
+            build/win-msvc/dist/openaic-*.zip
+            build/win-msvc/dist/openaic-*.zip.sha256
+            build/win-msvc/dist/openaic-*.cdx.json
+          if-no-files-found: error
+
+  publish:
+    needs: [metadata, verify, sanitizers, macos-dist, windows-dist]
+    runs-on: ubuntu-24.04
+    env:
+      OPENAIC_VERSION: ${{ needs.metadata.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - name: Verify dist checksums
+        run: |
+          ls -l dist
+          (cd dist && sha256sum -c *.sha256)
+      - name: Sign distributions (optional)
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          if [ -z "${GPG_PRIVATE_KEY:-}" ]; then
+            echo "GPG_PRIVATE_KEY secret not configured; leaving dist unsigned"
+            exit 0
+          fi
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          rm -rf "$GNUPGHOME"
+          mkdir -m 700 "$GNUPGHOME"
+          printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
+          fpr="$(gpg --with-colons --list-secret-keys |
+            awk -F: '/^fpr:/{print $10; exit}')"
+          signed=0
+          for f in dist/openaic-*.tar.gz dist/openaic-*.zip; do
+            [ -f "$f" ] || continue
+            if [ -n "${GPG_PASSPHRASE:-}" ]; then
+              gpg --batch --yes --pinentry-mode loopback \
+                --passphrase "$GPG_PASSPHRASE" --local-user "$fpr" \
+                --armor --detach-sign --output "$f.asc" "$f"
+            else
+              gpg --batch --yes --local-user "$fpr" \
+                --armor --detach-sign --output "$f.asc" "$f"
+            fi
+            gpg --batch --verify "$f.asc" "$f"
+            signed=$((signed + 1))
+          done
+          echo "signed $signed distribution archive(s)"
+      - name: Upload combined release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: openaic-${{ env.OPENAIC_VERSION }}
+          path: dist/openaic-*
+          if-no-files-found: error
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            dist/openaic-* \
+            --title "openaic $OPENAIC_VERSION" \
+            --generate-notes

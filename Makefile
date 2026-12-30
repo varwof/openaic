@@ -356,7 +356,8 @@ examples: $(PATCH_DIR)/libcrypto-aic.a $(PATCH_DIR)/libssl-aic.a
 	@echo ">> examples built in build/"
 
 DIST_DIR := build/dist
-DIST_NAME := openaic-$(OPENAIC_VERSION)
+DIST_TAG ?=
+DIST_NAME := openaic-$(OPENAIC_VERSION)$(DIST_TAG)
 
 .PHONY: dist-sdk
 dist-sdk: sdk-libs
