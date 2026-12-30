@@ -67,9 +67,20 @@ behaviour in `docs/verify.md` and the SDK notes in `docs/sdk.md`.
   SSL_CTX (via `SSL_CTX_set_aic_resumption_policy`) before setting AIC flags;
   only use it if the deployment accepts that resumed sessions skip fresh AIC
   verification.
-- Reference external replay store: `aick_replay_file_new()` /
-  `aick_replay_file_check()` in `<openaic/aick_replay_file.h>` implements a
-  POSIX file-backed store (O_EXCL atomic per-nonce files + mtime TTL) for
-  single-host or shared-filesystem multi-process use. Distributed deployments
-  should use an atomic shared store (e.g. Redis `SET key NX PX ttl` or SQL
-  transaction) with equivalent fail-closed semantics.
+- Reference external replay stores:
+  - `aick_replay_file_new()` / `aick_replay_file_check()` in
+    `<openaic/aick_replay_file.h>` implements an atomic per-nonce file store
+    (O_EXCL + mtime TTL) for single-host or shared-filesystem multi-process use.
+  - `aick_replay_redis_new()` / `aick_replay_redis_check()` in
+    `<openaic/aick_replay_redis.h>` implements a distributed Redis store using
+    atomic `SET key 1 NX PX ttl_ms` over plain TCP; `+OK` means fresh,
+    nil/connection/error means replay or store failure (fail closed). It
+    supports optional Redis `AUTH`; use a trusted network or TLS tunnel for
+    untrusted links.
+  - For SQL-backed stores, enforce uniqueness atomically, e.g. PostgreSQL
+    `INSERT INTO aic_replay_nonce(nonce, expires_at) VALUES ($1, now() +
+    make_interval(secs => $2)) ON CONFLICT (nonce) DO NOTHING RETURNING 1`
+    (0 rows means replay); delete expired rows opportunistically. MySQL can use
+    `INSERT IGNORE` with a unique `nonce` key plus expiry cleanup. All stores
+    must use TTL at least the DA validity/acceptance window and fail closed on
+    connection or transaction errors.

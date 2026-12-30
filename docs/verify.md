@@ -161,10 +161,12 @@ The spec requires a 32-byte random nonce to prevent DA replay. Threat model:
   signing (the `core` serve layer);
 - This hook's `AIC_REPLAY_CTX` provides a session-scoped one-shot check
   (off by default, to avoid false positives in stateless verification);
-- The cache is bounded and supports expiry via `AIC_replay_set_ttl()`.
-  Remaining production hardening (TODO):
-  - Optional persistence (cross-process dedup after restart);
-  - Clock check: alert on deviation between `da.timestamp` and local clock.
+- The in-process cache is bounded and supports expiry via
+  `AIC_replay_set_ttl()`; cross-process/restart dedup is provided by
+  `aick_replay_file_*` (shared filesystem) and `aick_replay_redis_*` (Redis
+  `SET NX PX`, see `docs/policy.md`).
+- Remaining production hardening (TODO): alert on clock deviation between
+  `da.timestamp` and the local clock.
 
 ## Security boundaries and non-goals
 

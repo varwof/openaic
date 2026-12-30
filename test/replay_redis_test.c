@@ -1,0 +1,85 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Jijie Wei (varwof)
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Tests the Redis replay store reference against a live Redis server.
+ */
+#include "aick_replay_redis.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#ifdef _WIN32
+# include <windows.h>
+#else
+# include <unistd.h>
+#endif
+
+static int failures = 0;
+#define CHECK(c,m) do { if (c) { printf("ok:   %s\n", m); } \
+    else { printf("FAIL: %s\n", m); failures++; } } while (0)
+
+int main(int argc, char **argv)
+{
+    const char *host = argc > 1 ? argv[1] : "127.0.0.1";
+    const char *port = argc > 2 ? argv[2] : "6379";
+    char prefix[128];
+    unsigned char n1[32], n2[32], n3[32];
+    AICK_REPLAY_REDIS_STORE *s1, *s2;
+    int i;
+
+    snprintf(prefix, sizeof(prefix), "openaic-test:%llu:",
+             (unsigned long long)time(NULL));
+    memset(n1, 0x11, sizeof(n1));
+    memset(n2, 0x22, sizeof(n2));
+    memset(n3, 0x33, sizeof(n3));
+
+    CHECK(aick_replay_redis_new(NULL, port, prefix, NULL, 60) == NULL,
+          "new rejects NULL host");
+    CHECK(aick_replay_redis_new(host, port, prefix, NULL, 0) == NULL,
+          "new rejects zero default ttl");
+    s1 = aick_replay_redis_new(host, port, prefix, NULL, 5);
+    CHECK(s1 != NULL, "new redis store");
+    if (s1 == NULL)
+        return 1;
+    CHECK(aick_replay_redis_check(n1, sizeof(n1), 0, s1) == 1,
+          "first nonce accepted");
+    CHECK(aick_replay_redis_check(n1, sizeof(n1), 0, s1) == 0,
+          "duplicate nonce rejected");
+    s2 = aick_replay_redis_new(host, port, prefix, NULL, 5);
+    CHECK(s2 != NULL, "second store context");
+    CHECK(aick_replay_redis_check(n1, sizeof(n1), 0, s2) == 0,
+          "replay rejected across store contexts");
+    CHECK(aick_replay_redis_check(n2, sizeof(n2), 0, s2) == 1,
+          "second nonce accepted");
+    CHECK(aick_replay_redis_check(n2, sizeof(n2), 0, s1) == 0,
+          "second nonce replay rejected");
+
+    /* Explicit TTL override (1 second), then expiry. */
+    CHECK(aick_replay_redis_check(n3, sizeof(n3), 1, s1) == 1,
+          "ttl nonce first accepted");
+    CHECK(aick_replay_redis_check(n3, sizeof(n3), 1, s1) == 0,
+          "ttl nonce rejected before expiry");
+#ifdef _WIN32
+    Sleep(1500);
+#else
+    usleep(1500000);
+#endif
+    CHECK(aick_replay_redis_check(n3, sizeof(n3), 1, s1) == 1,
+          "ttl nonce accepted after expiry");
+
+    /* Invalid input fails closed. */
+    CHECK(aick_replay_redis_check(NULL, 32, 0, s1) == 0,
+          "NULL nonce rejected");
+    CHECK(aick_replay_redis_check(n1, 0, 0, s1) == 0,
+          "empty nonce rejected");
+    for (i = 0; i < 0; i++) (void)i;
+
+    aick_replay_redis_free(s1);
+    aick_replay_redis_free(s2);
+    aick_replay_redis_free(NULL);
+    printf("%s: %d failure(s)\n", failures == 0 ? "PASS" : "FAIL", failures);
+    return failures == 0 ? 0 : 1;
+}

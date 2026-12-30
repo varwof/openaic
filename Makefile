@@ -270,6 +270,10 @@ check-abi: sdk-libs
 test-fuzz:
 	@sh ci/fuzz-smoke.sh
 
+.PHONY: test-redis
+test-redis:
+	@sh ci/redis-replay-smoke.sh
+
 .PHONY: test-full
 test-full: $(PATCH_DIR)/libcrypto-aic.a $(PATCH_DIR)/libssl-aic.a
 	@$(MAKE) -C $(PATCH_DIR) -j"$(NPROC)" test \
@@ -319,9 +323,10 @@ sdk-libs: $(PATCH_DIR)/libcrypto-aic.a $(PATCH_DIR)/libssl-aic.a
 	@$(CC) $(OPENAIC_CFLAGS) -c src/aick_nonce_file.c -o build/sdk/aick_nonce_file.o
 	@$(CC) $(OPENAIC_CFLAGS) -c src/aick_digest.c -o build/sdk/aick_digest.o
 	@$(CC) $(OPENAIC_CFLAGS) -c src/aick_replay_file.c -o build/sdk/aick_replay_file.o
+	@$(CC) $(OPENAIC_CFLAGS) -c src/aick_replay_redis.c -o build/sdk/aick_replay_redis.o
 	@$(CC) $(OPENAIC_CFLAGS) -c src/aick_principal.c -o build/sdk/aick_principal.o
-	@$(AR) rcs build/sdk/libopenaic.a build/sdk/openaic.o build/sdk/aick_jwt.o build/sdk/aick_jwk.o build/sdk/aick_spiffe.o build/sdk/aick_plugin.o build/sdk/aick_jwt_bridge.o build/sdk/aick_nonce_file.o build/sdk/aick_digest.o build/sdk/aick_replay_file.o build/sdk/aick_principal.o
-	@$(CC) $(SDK_SHARED_FLAG) -fPIC -o build/sdk/libopenaic.$(SDK_SHLIB_EXT) build/sdk/openaic.o build/sdk/aick_jwt.o build/sdk/aick_jwk.o build/sdk/aick_spiffe.o build/sdk/aick_plugin.o build/sdk/aick_jwt_bridge.o build/sdk/aick_nonce_file.o build/sdk/aick_digest.o build/sdk/aick_replay_file.o build/sdk/aick_principal.o -Lbuild/sdk -lopenaic-cjson $(OPENAIC_LDFLAGS) -lcrypto-aic -lssl-aic -lm $(call SDK_SHLIB_ID,libopenaic)
+	@$(AR) rcs build/sdk/libopenaic.a build/sdk/openaic.o build/sdk/aick_jwt.o build/sdk/aick_jwk.o build/sdk/aick_spiffe.o build/sdk/aick_plugin.o build/sdk/aick_jwt_bridge.o build/sdk/aick_nonce_file.o build/sdk/aick_digest.o build/sdk/aick_replay_file.o build/sdk/aick_principal.o build/sdk/aick_replay_redis.o
+	@$(CC) $(SDK_SHARED_FLAG) -fPIC -o build/sdk/libopenaic.$(SDK_SHLIB_EXT) build/sdk/openaic.o build/sdk/aick_jwt.o build/sdk/aick_jwk.o build/sdk/aick_spiffe.o build/sdk/aick_plugin.o build/sdk/aick_jwt_bridge.o build/sdk/aick_nonce_file.o build/sdk/aick_digest.o build/sdk/aick_replay_file.o build/sdk/aick_principal.o build/sdk/aick_replay_redis.o -Lbuild/sdk -lopenaic-cjson $(OPENAIC_LDFLAGS) -lcrypto-aic -lssl-aic -lm $(call SDK_SHLIB_ID,libopenaic)
 	@ln -sf libopenaic.$(SDK_SHLIB_EXT) build/sdk/libopenaic.$(SDK_DEV_EXT)
 	@$(CC) $(OPENAIC_CFLAGS) -c clc/clc.c -o build/sdk/clc.o
 	@$(CC) $(OPENAIC_CFLAGS) -c clc/jcs.c -o build/sdk/jcs.o
@@ -341,7 +346,7 @@ install-sdk: sdk-libs
 	@mkdir -p $(OPENAIC_SDK_LIBDIR) $(OPENAIC_SDK_INCDIR)/openaic $(OPENAIC_SDK_BINDIR) $(OPENAIC_SDK_PCDIR)
 	@$(MAKE) -C $(PATCH_DIR) install_sw DESTDIR=$(DESTDIR) INSTALLTOP=$(OPENAIC_SDK_PREFIX) LIBDIR=$(OPENAIC_LIBSUBDIR) >/tmp/openaic-install-sw.log 2>&1 || (tail -40 /tmp/openaic-install-sw.log; exit 1)
 	@cp -f lib/openaic.h lib/cjson/cJSON.h $(OPENAIC_SDK_INCDIR)/openaic/
-	@cp -f src/aick.h src/aick_jwk.h src/aick_spiffe.h src/aick_plugin.h src/aick_jwt_bridge.h src/aick_nonce_file.h src/aick_digest.h src/aick_replay_file.h src/aick_principal.h $(OPENAIC_SDK_INCDIR)/openaic/
+	@cp -f src/aick.h src/aick_jwk.h src/aick_spiffe.h src/aick_plugin.h src/aick_jwt_bridge.h src/aick_nonce_file.h src/aick_digest.h src/aick_replay_file.h src/aick_replay_redis.h src/aick_principal.h $(OPENAIC_SDK_INCDIR)/openaic/
 	@cp -f clc/clc.h clc/clc_profile.h $(OPENAIC_SDK_INCDIR)/openaic/
 	@cp -f build/sdk/libopenaic*.a $(SDK_SHARED_GLOB) $(OPENAIC_SDK_LIBDIR)/
 	@cp -f build/openaic-tool $(OPENAIC_SDK_BINDIR)/

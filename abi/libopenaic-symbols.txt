@@ -50,6 +50,9 @@ aick_principal_store_set_ocsp_der
 aick_replay_file_check
 aick_replay_file_free
 aick_replay_file_new
+aick_replay_redis_check
+aick_replay_redis_free
+aick_replay_redis_new
 aick_sha256
 aick_spiffe_canonical
 aick_spiffe_equal

@@ -117,9 +117,11 @@ the .NET TLS 1.3 leg.
 - `AIC_VERIFY_REQUIRE_PQC` makes DA and certificate signatures/keys require
   ML-DSA or Composite ML-DSA; `X25519MLKEM768` is the default TLS 1.3 group
   in this OpenSSL 3.5 build.
-- Replay state is in-process only (bounded cache, optional TTL via
-  `AIC_replay_set_ttl()`). Multi-process/restart deduplication needs an
-  external design.
+- Default replay state is in-process (bounded cache, optional TTL via
+  `AIC_replay_set_ttl()`). Multi-process/restart deduplication uses
+  `AIC_replay_set_store()` with reference stores `aick_replay_file_*`
+  (single-host/shared filesystem) or `aick_replay_redis_*` (distributed Redis);
+  SQL designs are documented in `docs/policy.md`.
 - Enabling AIC verification via `SSL_CTX_set_aic_verify(..., flags != 0)` /
   `SSL_set_aic_verify` disables session cache, tickets and early data by
   default; the handshake paths also refuse resumption when AIC flags are set

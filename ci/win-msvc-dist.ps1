@@ -97,7 +97,8 @@ $headers = @(
     'lib\openaic.h', 'lib\cjson\cJSON.h',
     'src\aick.h', 'src\aick_jwk.h', 'src\aick_spiffe.h',
     'src\aick_plugin.h', 'src\aick_jwt_bridge.h', 'src\aick_nonce_file.h',
-    'src\aick_digest.h', 'src\aick_replay_file.h', 'src\aick_principal.h',
+    'src\aick_digest.h', 'src\aick_replay_file.h', 'src\aick_replay_redis.h',
+    'src\aick_principal.h',
     'clc\clc.h', 'clc\clc_profile.h'
 )
 foreach ($h in $headers) {

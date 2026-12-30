@@ -65,7 +65,8 @@ $sdkSources = @("$Root\lib\openaic.c",
     "$Root\src\aick_jwt.c", "$Root\src\aick_jwk.c", "$Root\src\aick_spiffe.c",
     "$Root\src\aick_plugin.c", "$Root\src\aick_jwt_bridge.c",
     "$Root\src\aick_nonce_file.c", "$Root\src\aick_digest.c",
-    "$Root\src\aick_replay_file.c", "$Root\src\aick_principal.c")
+    "$Root\src\aick_replay_file.c", "$Root\src\aick_replay_redis.c",
+    "$Root\src\aick_principal.c")
 Build-Dll 'openaic' $sdkSources "$Root\abi\libopenaic-symbols.txt" @($cjsonLib)
 $openaicLib = Join-Path $OutDir 'openaic.lib'
 $clcSources = @("$Root\clc\clc.c", "$Root\clc\jcs.c",

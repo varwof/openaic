@@ -103,6 +103,23 @@ jobs:
             -OpenSSLDir (Join-Path $root 'build\win-msvc\openssl') `
             -OutDir (Join-Path $root 'build\win-msvc\bin') -Run
 
+  redis-replay:
+    runs-on: ubuntu-24.04
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run Redis replay store test
+        run: make test-redis
+
   windows-dll:
     runs-on: windows-latest
     defaults:
