@@ -8,11 +8,28 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
-#include <signal.h>
-#include <sys/socket.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
+#ifdef _WIN32
+# ifndef WIN32_LEAN_AND_MEAN
+#  define WIN32_LEAN_AND_MEAN
+# endif
+# include <winsock2.h>
+# include <ws2tcpip.h>
+# include <stdint.h>
+typedef SOCKET aick_sock_t;
+typedef int aick_socklen_t;
+# define AICK_SOCK_INVALID INVALID_SOCKET
+# define AICK_SOCK_CLOSE closesocket
+#else
+# include <unistd.h>
+# include <signal.h>
+# include <sys/socket.h>
+# include <netinet/in.h>
+# include <arpa/inet.h>
+typedef int aick_sock_t;
+typedef socklen_t aick_socklen_t;
+# define AICK_SOCK_INVALID (-1)
+# define AICK_SOCK_CLOSE close
+#endif
 #include <openssl/ssl.h>
 #include <openssl/err.h>
 #include <openssl/x509.h>
@@ -49,18 +66,18 @@ static X509 *principal_cb(X509_STORE_CTX *ctx, const AIC_PRINCIPALUID *uid,
     return g_principal;
 }
 
-static int connect_tcp(int port)
+static aick_sock_t connect_tcp(int port)
 {
-    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    aick_sock_t fd = socket(AF_INET, SOCK_STREAM, 0);
     struct sockaddr_in sa;
-    if (fd < 0) return -1;
+    if (fd == AICK_SOCK_INVALID) return AICK_SOCK_INVALID;
     memset(&sa, 0, sizeof(sa));
     sa.sin_family = AF_INET;
     sa.sin_port = htons((unsigned short)port);
     sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     if (connect(fd, (struct sockaddr *)&sa, sizeof(sa)) != 0) {
-        close(fd);
-        return -1;
+        AICK_SOCK_CLOSE(fd);
+        return AICK_SOCK_INVALID;
     }
     return fd;
 }
@@ -70,7 +87,8 @@ static int do_client(int port, const char *ca_file, const char *principal_file)
     SSL_CTX *ctx = SSL_CTX_new(TLS_client_method());
     SSL *ssl = NULL;
     X509 *ca = load_cert(ca_file);
-    int fd = -1, ok = 0;
+    aick_sock_t fd = AICK_SOCK_INVALID;
+    int ok = 0;
 
     g_principal = load_cert(principal_file);
     if (ctx == NULL || ca == NULL || g_principal == NULL) goto end;
@@ -83,9 +101,9 @@ static int do_client(int port, const char *ca_file, const char *principal_file)
     X509_STORE_set_aic_principal_cb(SSL_CTX_get_cert_store(ctx), principal_cb, NULL);
     SSL_CTX_set_aic_verify(ctx, AIC_VERIFY_DEFAULT);
     fd = connect_tcp(port);
-    if (fd < 0) goto end;
+    if (fd == AICK_SOCK_INVALID) goto end;
     ssl = SSL_new(ctx);
-    SSL_set_fd(ssl, fd);
+    SSL_set_fd(ssl, (int)fd);
     if (SSL_connect(ssl) != 1) {
         ERR_print_errors_fp(stderr);
         goto end;
@@ -96,7 +114,7 @@ static int do_client(int port, const char *ca_file, const char *principal_file)
     ok = SSL_get_verify_result(ssl) == X509_V_OK;
 end:
     if (ssl != NULL) SSL_free(ssl);
-    if (fd >= 0) close(fd);
+    if (fd != AICK_SOCK_INVALID) AICK_SOCK_CLOSE(fd);
     X509_free(ca);
     X509_free(g_principal);
     g_principal = NULL;
@@ -107,9 +125,10 @@ end:
 static int do_server(const char *cert_file, const char *key_file,
                      const char *ca_file, const char *principal_file)
 {
-    int lfd = -1, cfd = -1, ok = 0;
+    aick_sock_t lfd = AICK_SOCK_INVALID, cfd = AICK_SOCK_INVALID;
+    int ok = 0;
     struct sockaddr_in sa;
-    socklen_t slen = sizeof(sa);
+    aick_socklen_t slen = (aick_socklen_t)sizeof(sa);
     int port;
     SSL_CTX *ctx = NULL;
     SSL *ssl = NULL;
@@ -119,7 +138,8 @@ static int do_server(const char *cert_file, const char *key_file,
 
     g_principal = load_cert(principal_file);
     lfd = socket(AF_INET, SOCK_STREAM, 0);
-    if (lfd < 0 || cert == NULL || ca == NULL || key == NULL || g_principal == NULL)
+    if (lfd == AICK_SOCK_INVALID || cert == NULL || ca == NULL || key == NULL
+        || g_principal == NULL)
         goto end;
     memset(&sa, 0, sizeof(sa));
     sa.sin_family = AF_INET;
@@ -132,7 +152,7 @@ static int do_server(const char *cert_file, const char *key_file,
     printf("PORT %d\n", port);
     fflush(stdout);
     cfd = accept(lfd, NULL, NULL);
-    if (cfd < 0) goto end;
+    if (cfd == AICK_SOCK_INVALID) goto end;
 
     ctx = SSL_CTX_new(TLS_server_method());
     if (ctx == NULL) goto end;
@@ -147,7 +167,7 @@ static int do_server(const char *cert_file, const char *key_file,
     X509_STORE_set_aic_principal_cb(SSL_CTX_get_cert_store(ctx), principal_cb, NULL);
     SSL_CTX_set_aic_verify(ctx, AIC_VERIFY_DEFAULT);
     ssl = SSL_new(ctx);
-    SSL_set_fd(ssl, cfd);
+    SSL_set_fd(ssl, (int)cfd);
     if (SSL_accept(ssl) != 1) {
         ERR_print_errors_fp(stderr);
         goto end;
@@ -159,8 +179,8 @@ static int do_server(const char *cert_file, const char *key_file,
     fflush(stdout);
 end:
     if (ssl != NULL) SSL_free(ssl);
-    if (cfd >= 0) close(cfd);
-    if (lfd >= 0) close(lfd);
+    if (cfd != AICK_SOCK_INVALID) AICK_SOCK_CLOSE(cfd);
+    if (lfd != AICK_SOCK_INVALID) AICK_SOCK_CLOSE(lfd);
     SSL_CTX_free(ctx);
     X509_free(cert);
     X509_free(ca);
@@ -172,12 +192,27 @@ end:
 
 int main(int argc, char **argv)
 {
+    int rc;
+#ifdef _WIN32
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
+        fprintf(stderr, "WSAStartup failed\n");
+        return 2;
+    }
+#else
     signal(SIGPIPE, SIG_IGN);
+#endif
     if (argc >= 5 && strcmp(argv[1], "client") == 0)
-        return do_client(atoi(argv[2]), argv[3], argv[4]);
-    if (argc >= 6 && strcmp(argv[1], "server") == 0)
-        return do_server(argv[2], argv[3], argv[4], argv[5]);
-    fprintf(stderr, "usage: %s client <port> <ca> <principal> | "
-            "server <cert> <key> <ca> <principal>\n", argv[0]);
-    return 2;
+        rc = do_client(atoi(argv[2]), argv[3], argv[4]);
+    else if (argc >= 6 && strcmp(argv[1], "server") == 0)
+        rc = do_server(argv[2], argv[3], argv[4], argv[5]);
+    else {
+        fprintf(stderr, "usage: %s client <port> <ca> <principal> | "
+                "server <cert> <key> <ca> <principal>\n", argv[0]);
+        rc = 2;
+    }
+#ifdef _WIN32
+    WSACleanup();
+#endif
+    return rc;
 }

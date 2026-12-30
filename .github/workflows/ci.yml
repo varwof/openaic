@@ -76,6 +76,13 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
       - name: Fetch Go reference types
         run: git clone --depth 1 https://github.com/varwof/types.git ..\types
       - name: Ensure native Windows Perl
@@ -102,6 +109,17 @@ jobs:
           .\ci\win-msvc-build-tests.ps1 -Root $root `
             -OpenSSLDir (Join-Path $root 'build\win-msvc\openssl') `
             -OutDir (Join-Path $root 'build\win-msvc\bin') -Run
+      - name: Build C TLS interop peer
+        run: |
+          $root = (Get-Location).Path
+          .\ci\win-msvc-build-tls-interop.ps1 -Root $root `
+            -OpenSSLDir (Join-Path $root 'build\win-msvc\openssl') `
+            -OutDir (Join-Path $root 'build\win-msvc\bin')
+      - name: Run Windows TLS interop tests
+        run: |
+          $root = (Get-Location).Path
+          .\ci\win-tls-interop.ps1 -Root $root `
+            -TlsInteropExe (Join-Path $root 'build\win-msvc\bin\tls_interop.exe')
 
   sql-postgres:
     runs-on: ubuntu-24.04
