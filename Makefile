@@ -155,6 +155,11 @@ test-aic: build test-helper
 		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
 		-lcrypto -lssl -Wall -Wextra -O2
 	@./build/aic_chain_test test/vectors/out
+	@$(CC) -o build/replay_store_test test/replay_store_test.c src/aick_replay_file.c \
+		-Isrc -I$(PATCH_DIR)/include \
+		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
+		-lcrypto -lssl -Wall -Wextra -O2
+	@./build/replay_store_test
 	@echo ">> AIC extension tests OK"
 
 # ── patch regeneration ────────────────────────────────────────────────────
@@ -264,8 +269,9 @@ sdk-libs: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
 	@$(CC) $(OPENAIC_CFLAGS) -c src/aick_jwt_bridge.c -o build/sdk/aick_jwt_bridge.o
 	@$(CC) $(OPENAIC_CFLAGS) -c src/aick_nonce_file.c -o build/sdk/aick_nonce_file.o
 	@$(CC) $(OPENAIC_CFLAGS) -c src/aick_digest.c -o build/sdk/aick_digest.o
-	@$(AR) rcs build/sdk/libopenaic.a build/sdk/openaic.o build/sdk/aick_jwt.o build/sdk/aick_jwk.o build/sdk/aick_spiffe.o build/sdk/aick_plugin.o build/sdk/aick_jwt_bridge.o build/sdk/aick_nonce_file.o build/sdk/aick_digest.o
-	@$(CC) -shared -fPIC -o build/sdk/libopenaic.so.0 build/sdk/openaic.o build/sdk/aick_jwt.o build/sdk/aick_jwk.o build/sdk/aick_spiffe.o build/sdk/aick_plugin.o build/sdk/aick_jwt_bridge.o build/sdk/aick_nonce_file.o build/sdk/aick_digest.o -Lbuild/sdk -lopenaic-cjson $(OPENAIC_LDFLAGS) -lcrypto -lssl -lm -Wl,-soname,libopenaic.so.0
+	@$(CC) $(OPENAIC_CFLAGS) -c src/aick_replay_file.c -o build/sdk/aick_replay_file.o
+	@$(AR) rcs build/sdk/libopenaic.a build/sdk/openaic.o build/sdk/aick_jwt.o build/sdk/aick_jwk.o build/sdk/aick_spiffe.o build/sdk/aick_plugin.o build/sdk/aick_jwt_bridge.o build/sdk/aick_nonce_file.o build/sdk/aick_digest.o build/sdk/aick_replay_file.o
+	@$(CC) -shared -fPIC -o build/sdk/libopenaic.so.0 build/sdk/openaic.o build/sdk/aick_jwt.o build/sdk/aick_jwk.o build/sdk/aick_spiffe.o build/sdk/aick_plugin.o build/sdk/aick_jwt_bridge.o build/sdk/aick_nonce_file.o build/sdk/aick_digest.o build/sdk/aick_replay_file.o -Lbuild/sdk -lopenaic-cjson $(OPENAIC_LDFLAGS) -lcrypto -lssl -lm -Wl,-soname,libopenaic.so.0
 	@ln -sf libopenaic.so.0 build/sdk/libopenaic.so
 	@$(CC) $(OPENAIC_CFLAGS) -c clc/clc.c -o build/sdk/clc.o
 	@$(CC) $(OPENAIC_CFLAGS) -c clc/jcs.c -o build/sdk/jcs.o
@@ -285,7 +291,7 @@ install-sdk: sdk-libs
 	@mkdir -p $(OPENAIC_SDK_LIBDIR) $(OPENAIC_SDK_INCDIR)/openaic $(OPENAIC_SDK_BINDIR) $(OPENAIC_SDK_PCDIR)
 	@$(MAKE) -C $(PATCH_DIR) install_sw DESTDIR=$(DESTDIR) INSTALLTOP=$(OPENAIC_SDK_PREFIX) LIBDIR=$(OPENAIC_LIBSUBDIR) >/tmp/openaic-install-sw.log 2>&1 || (tail -40 /tmp/openaic-install-sw.log; exit 1)
 	@cp -f lib/openaic.h lib/cjson/cJSON.h $(OPENAIC_SDK_INCDIR)/openaic/
-	@cp -f src/aick.h src/aick_jwk.h src/aick_spiffe.h src/aick_plugin.h src/aick_jwt_bridge.h src/aick_nonce_file.h src/aick_digest.h $(OPENAIC_SDK_INCDIR)/openaic/
+	@cp -f src/aick.h src/aick_jwk.h src/aick_spiffe.h src/aick_plugin.h src/aick_jwt_bridge.h src/aick_nonce_file.h src/aick_digest.h src/aick_replay_file.h $(OPENAIC_SDK_INCDIR)/openaic/
 	@cp -f clc/clc.h clc/clc_profile.h $(OPENAIC_SDK_INCDIR)/openaic/
 	@cp -f build/sdk/libopenaic*.a build/sdk/libopenaic*.so* $(OPENAIC_SDK_LIBDIR)/
 	@cp -f build/openaic-tool $(OPENAIC_SDK_BINDIR)/

@@ -137,7 +137,10 @@ replay store (e.g. Redis/SQL/shared cache) for multi-process or restart-safe
 deduplication. The callback receives the 32-byte nonce and configured TTL and
 must return 1 if the nonce is fresh and recorded, or 0 for a replay/store
 error; failures fail closed. Call `AIC_replay_set_store(ctx, NULL, NULL)` to
-restore the in-process store.
+restore the in-process store. A POSIX file-backed reference store is provided
+as `aick_replay_file_new()` / `aick_replay_file_check()` in
+`<openaic/aick_replay_file.h>` (single-host/shared-filesystem; use Redis/SQL
+for distributed deployments).
 
 
 The spec requires a 32-byte random nonce to prevent DA replay. Threat model:

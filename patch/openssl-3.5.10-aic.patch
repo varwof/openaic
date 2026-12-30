@@ -3514,18 +3514,19 @@ index 4e9f817..afa0bb5 100644
  
  #ifndef OPENSSL_NO_DEPRECATED_3_0
 diff --git a/include/openssl/ssl.h.in b/include/openssl/ssl.h.in
-index 90be33c..4a05569 100644
+index 90be33c..a4bdc64 100644
 --- a/include/openssl/ssl.h.in
 +++ b/include/openssl/ssl.h.in
-@@ -1871,6 +1871,13 @@ __owur int SSL_set1_param(SSL *ssl, X509_VERIFY_PARAM *vpm);
+@@ -1871,6 +1871,14 @@ __owur int SSL_set1_param(SSL *ssl, X509_VERIFY_PARAM *vpm);
  __owur X509_VERIFY_PARAM *SSL_CTX_get0_param(SSL_CTX *ctx);
  __owur X509_VERIFY_PARAM *SSL_get0_param(SSL *ssl);
  
 +int SSL_CTX_set_aic_verify(SSL_CTX *ctx, unsigned int flags);
 +int SSL_set_aic_verify(SSL *ssl, unsigned int flags);
 +
-+# define AIC_RESUMPTION_ALLOW   0x0000
++# define AIC_RESUMPTION_AUTO    0x0000
 +# define AIC_RESUMPTION_DISABLE 0x0001
++# define AIC_RESUMPTION_ALLOW   0x0002
 +int SSL_CTX_set_aic_resumption_policy(SSL_CTX *ctx, unsigned int policy);
 +
  #ifndef OPENSSL_NO_SRP
@@ -3552,7 +3553,7 @@ index ce9d7bb..a862592 100644
  #ifndef OPENSSL_NO_DEPRECATED_1_1_0
  #define X509_V_FLAG_CB_ISSUER_CHECK 0x0 /* Deprecated */
 diff --git a/ssl/ssl_lib.c b/ssl/ssl_lib.c
-index 618dda1..f307174 100644
+index 618dda1..190d812 100644
 --- a/ssl/ssl_lib.c
 +++ b/ssl/ssl_lib.c
 @@ -15,6 +15,7 @@
@@ -3563,42 +3564,110 @@ index 618dda1..f307174 100644
  #include <openssl/rand.h>
  #include <openssl/ocsp.h>
  #include <openssl/dh.h>
-@@ -1408,6 +1409,35 @@ X509_VERIFY_PARAM *SSL_get0_param(SSL *ssl)
+@@ -1408,6 +1409,59 @@ X509_VERIFY_PARAM *SSL_get0_param(SSL *ssl)
      return sc->param;
  }
  
++static void ssl_ctx_disable_aic_resumption(SSL_CTX *ctx)
++{
++    /* Session resumption/tickets/0-RTT skip certificate (and AIC)
++     * verification; disabling them forces a full handshake with fresh chain
++     * checks. */
++    SSL_CTX_set_session_cache_mode(ctx, SSL_SESS_CACHE_OFF);
++    SSL_CTX_set_options(ctx, SSL_OP_NO_TICKET);
++    SSL_CTX_set_max_early_data(ctx, 0);
++}
++
 +int SSL_CTX_set_aic_verify(SSL_CTX *ctx, unsigned int flags)
 +{
 +    if (ctx == NULL)
 +        return 0;
-+    return X509_VERIFY_PARAM_set_aic_flags(SSL_CTX_get0_param(ctx), flags);
++    if (!X509_VERIFY_PARAM_set_aic_flags(SSL_CTX_get0_param(ctx), flags))
++        return 0;
++    if (flags != 0 && ctx->aic_resumption_policy != AIC_RESUMPTION_ALLOW)
++        ssl_ctx_disable_aic_resumption(ctx);
++    return 1;
 +}
 +
 +int SSL_set_aic_verify(SSL *ssl, unsigned int flags)
 +{
 +    X509_VERIFY_PARAM *param = SSL_get0_param(ssl);
++    SSL_CTX *ctx;
 +
 +    if (param == NULL)
 +        return 0;
-+    return X509_VERIFY_PARAM_set_aic_flags(param, flags);
++    if (!X509_VERIFY_PARAM_set_aic_flags(param, flags))
++        return 0;
++    ctx = SSL_get_SSL_CTX(ssl);
++    if (flags != 0
++        && (ctx == NULL || ctx->aic_resumption_policy != AIC_RESUMPTION_ALLOW)) {
++        SSL_set_options(ssl, SSL_OP_NO_TICKET);
++        SSL_set_max_early_data(ssl, 0);
++        SSL_set_session(ssl, NULL);
++    }
++    return 1;
 +}
 +
 +int SSL_CTX_set_aic_resumption_policy(SSL_CTX *ctx, unsigned int policy)
 +{
-+    if (ctx == NULL || (policy & ~AIC_RESUMPTION_DISABLE) != 0)
++    if (ctx == NULL
++        || (policy & ~(AIC_RESUMPTION_DISABLE | AIC_RESUMPTION_ALLOW)) != 0)
 +        return 0;
-+    if ((policy & AIC_RESUMPTION_DISABLE) != 0) {
-+        /* Session resumption/tickets skip certificate (and AIC) verification;
-+         * disabling both forces a full handshake with fresh chain checks. */
-+        SSL_CTX_set_session_cache_mode(ctx, SSL_SESS_CACHE_OFF);
-+        SSL_CTX_set_options(ctx, SSL_OP_NO_TICKET);
-+    }
++    ctx->aic_resumption_policy = policy;
++    if (policy == AIC_RESUMPTION_DISABLE
++        || (policy == AIC_RESUMPTION_AUTO
++            && X509_VERIFY_PARAM_get_aic_flags(ctx->param) != 0))
++        ssl_ctx_disable_aic_resumption(ctx);
 +    return 1;
 +}
 +
  void SSL_certs_clear(SSL *s)
  {
      SSL_CONNECTION *sc = SSL_CONNECTION_FROM_SSL(s);
+diff --git a/ssl/ssl_local.h b/ssl/ssl_local.h
+index d974ac6..81f683f 100644
+--- a/ssl/ssl_local.h
++++ b/ssl/ssl_local.h
+@@ -943,6 +943,7 @@ struct ssl_ctx_st {
+     GEN_SESSION_CB generate_session_id;
+ 
+     X509_VERIFY_PARAM *param;
++    unsigned int aic_resumption_policy;
+ 
+     int quiet_shutdown;
+ 
+diff --git a/ssl/statem/statem_clnt.c b/ssl/statem/statem_clnt.c
+index 9080458..985a90f 100644
+--- a/ssl/statem/statem_clnt.c
++++ b/ssl/statem/statem_clnt.c
+@@ -15,6 +15,7 @@
+ #include "../ssl_local.h"
+ #include "statem_local.h"
+ #include <openssl/buffer.h>
++#include <openssl/aic.h>
+ #include <openssl/rand.h>
+ #include <openssl/objects.h>
+ #include <openssl/evp.h>
+@@ -1183,6 +1184,10 @@ CON_FUNC_RETURN tls_construct_client_hello(SSL_CONNECTION *s, WPACKET *pkt)
+     SSL_SESSION *sess = s->session;
+     unsigned char *session_id;
+     SSL_CTX *sctx = SSL_CONNECTION_GET_CTX(s);
++    int aic_no_resume = sctx->aic_resumption_policy == AIC_RESUMPTION_DISABLE
++        || (sctx->aic_resumption_policy != AIC_RESUMPTION_ALLOW
++            && (X509_VERIFY_PARAM_get_aic_flags(sctx->param) != 0
++                || X509_VERIFY_PARAM_get_aic_flags(s->param) != 0));
+ 
+     /* Work out what SSL/TLS/DTLS version to use */
+     protverr = ssl_set_client_hello_version(s);
+@@ -1191,7 +1196,7 @@ CON_FUNC_RETURN tls_construct_client_hello(SSL_CONNECTION *s, WPACKET *pkt)
+         return CON_FUNC_ERROR;
+     }
+ 
+-    if (sess == NULL
++    if (sess == NULL || aic_no_resume
+         || !ssl_version_supported(s, sess->ssl_version, NULL)
+         || !SSL_SESSION_is_resumable(sess)) {
+         if (s->hello_retry_request == SSL_HRR_NONE
 diff --git a/ssl/statem/statem_lib.c b/ssl/statem/statem_lib.c
 index c690087..eab1b6c 100644
 --- a/ssl/statem/statem_lib.c
@@ -3617,6 +3686,31 @@ index c690087..eab1b6c 100644
      { X509_V_ERR_UNSPECIFIED, SSL_AD_INTERNAL_ERROR },
  
      /* Last entry; return this if we don't find the value above. */
+diff --git a/ssl/statem/statem_srvr.c b/ssl/statem/statem_srvr.c
+index 5917bd4..a8ccc62 100644
+--- a/ssl/statem/statem_srvr.c
++++ b/ssl/statem/statem_srvr.c
+@@ -18,6 +18,7 @@
+ #include "internal/cryptlib.h"
+ #include "internal/ssl_unwrap.h"
+ #include <openssl/buffer.h>
++#include <openssl/aic.h>
+ #include <openssl/rand.h>
+ #include <openssl/objects.h>
+ #include <openssl/evp.h>
+@@ -1927,7 +1928,11 @@ static int tls_early_post_process_client_hello(SSL_CONNECTION *s)
+      * SSL_OP_NO_SESSION_RESUMPTION_ON_RENEGOTIATION setting will be
+      * ignored.
+      */
+-    if (clienthello->isv2 || (s->new_session && (s->options & SSL_OP_NO_SESSION_RESUMPTION_ON_RENEGOTIATION))) {
++    if (clienthello->isv2 || (s->new_session && (s->options & SSL_OP_NO_SESSION_RESUMPTION_ON_RENEGOTIATION))
++        || SSL_CONNECTION_GET_CTX(s)->aic_resumption_policy == AIC_RESUMPTION_DISABLE
++        || (SSL_CONNECTION_GET_CTX(s)->aic_resumption_policy != AIC_RESUMPTION_ALLOW
++            && (X509_VERIFY_PARAM_get_aic_flags(SSL_CONNECTION_GET_CTX(s)->param) != 0
++                || X509_VERIFY_PARAM_get_aic_flags(s->param) != 0))) {
+         if (!ssl_get_new_session(s, 1)) {
+             /* SSLfatal() already called */
+             goto err;
 diff --git a/util/libcrypto.num b/util/libcrypto.num
 index ceb4948..ba01858 100644
 --- a/util/libcrypto.num

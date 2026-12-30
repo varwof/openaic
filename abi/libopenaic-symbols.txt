@@ -39,6 +39,9 @@ aick_principal_material_add_jwk
 aick_principal_material_free
 aick_principal_material_lookup_by_binding
 aick_principal_material_new
+aick_replay_file_check
+aick_replay_file_free
+aick_replay_file_new
 aick_sha256
 aick_spiffe_canonical
 aick_spiffe_equal

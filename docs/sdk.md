@@ -90,11 +90,12 @@ Other platforms/compilers still need CI coverage.
 - Replay state is in-process only (bounded cache, optional TTL via
   `AIC_replay_set_ttl()`). Multi-process/restart deduplication needs an
   external design.
-- TLS session resumption/tickets reuse an already-verified session and do not
-  re-run `X509_verify_cert()`/AIC checks. If every connection must revalidate
-  AIC, call
-  `SSL_CTX_set_aic_resumption_policy(ctx, AIC_RESUMPTION_DISABLE)` on both
-  sides (or otherwise disable session cache/tickets on the SSL_CTX).
+- Enabling AIC verification via `SSL_CTX_set_aic_verify(..., flags != 0)` /
+  `SSL_set_aic_verify` disables session cache, tickets and early data by
+  default; the handshake paths also refuse resumption when AIC flags are set
+  or `AIC_RESUMPTION_DISABLE` is configured. `AIC_RESUMPTION_ALLOW` must be set
+  on the SSL_CTX before AIC flags to opt back into resumption (which then
+  skips fresh AIC verification on resumed sessions).
 - Micro-benchmarks: `make bench` (or `make bench ITERS=1000`) reports AIC
   verification and ML-DSA chain throughput on the current host.
 - Release gate: `make check-patch`, `make test-all`, `make test-openssl`,

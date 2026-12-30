@@ -63,4 +63,8 @@ $CC $SAN $INC -o "$ASAN_DIR/bin/aic_cross_language_test" \
     test/aic_cross_language_test.c lib/cjson/cJSON.c $LIB
 "$ASAN_DIR/bin/aic_cross_language_test" test/cross_language
 
+$CC $SAN $INC -o "$ASAN_DIR/bin/replay_store_test" test/replay_store_test.c \
+    src/aick_replay_file.c $LIB
+"$ASAN_DIR/bin/replay_store_test"
+
 echo ">> ASan/UBSan AIC tests OK"

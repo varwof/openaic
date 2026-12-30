@@ -32,7 +32,7 @@ behaviour in `docs/verify.md` and the SDK notes in `docs/sdk.md`.
 | Classical-compatible (default) | `AIC_VERIFY_DEFAULT` | DA signature may be ECDSA/RSA/Ed25519/ML-DSA/Composite as declared; chain signatures follow OpenSSL. |
 | PQC-required | `AIC_VERIFY_DEFAULT \| AIC_VERIFY_REQUIRE_PQC` | DA signature, agent certificate outer signature + subject key, and principal certificate outer signature + subject key must all be ML-DSA or Composite ML-DSA. |
 | PQC-required + presence | above plus `AIC_VERIFY_REQUIRE` | Certificates without AIC are rejected rather than falling back to stock X.509. |
-| Fresh-session PQC-required | above plus `SSL_CTX_set_aic_resumption_policy(ctx, AIC_RESUMPTION_DISABLE)` | Every connection performs a full handshake and re-runs chain/AIC verification. |
+| Fresh-session PQC-required | AIC flags already do this by default; explicit `SSL_CTX_set_aic_resumption_policy(ctx, AIC_RESUMPTION_DISABLE)` also works | Every connection performs a full handshake and re-runs chain/AIC verification. |
 
 - Accepted PQC algorithms are ML-DSA-44/65/87 and all Composite ML-DSA
   instantiations implemented by the patch; algorithm OIDs and parameters must
@@ -51,6 +51,18 @@ behaviour in `docs/verify.md` and the SDK notes in `docs/sdk.md`.
   store through `AIC_replay_set_store()`; callback errors are fail-closed.
   The store is responsible for atomic check-and-insert and expiry.
 - Session resumption/tickets reuse a previously verified session and skip
-  certificate/AIC verification for the resumption handshake. If every
-  connection must revalidate AIC, disable resumption on both peers with
-  `SSL_CTX_set_aic_resumption_policy(ctx, AIC_RESUMPTION_DISABLE)`.
+  certificate/AIC verification for the resumption handshake. Enabling AIC
+  verification (`SSL_CTX_set_aic_verify` / `SSL_set_aic_verify` with non-zero
+  flags) disables session caching, tickets and early data by default, and the
+  client/server handshake paths refuse resumption when AIC flags are set or
+  the resumption policy is `AIC_RESUMPTION_DISABLE`.
+- `AIC_RESUMPTION_ALLOW` is an explicit opt-out that must be configured on the
+  SSL_CTX (via `SSL_CTX_set_aic_resumption_policy`) before setting AIC flags;
+  only use it if the deployment accepts that resumed sessions skip fresh AIC
+  verification.
+- Reference external replay store: `aick_replay_file_new()` /
+  `aick_replay_file_check()` in `<openaic/aick_replay_file.h>` implements a
+  POSIX file-backed store (O_EXCL atomic per-nonce files + mtime TTL) for
+  single-host or shared-filesystem multi-process use. Distributed deployments
+  should use an atomic shared store (e.g. Redis `SET key NX PX ttl` or SQL
+  transaction) with equivalent fail-closed semantics.

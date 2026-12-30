@@ -91,6 +91,19 @@ end:
     ASN1_OCTET_STRING_free(os); X509_EXTENSION_free(ext); X509_free(x); EVP_PKEY_free(pk); EVP_PKEY_CTX_free(kctx); return ok;
 }
 
+static void pump_post_handshake(SSL *ss, SSL *cs){
+    /* Drive TLS 1.3 post-handshake NewSessionTicket delivery. */
+    char c = 'x', r = 0;
+    (void)SSL_new_session_ticket(ss);
+    for (int i = 0; i < 10; i++) {
+        SSL_do_handshake(ss); SSL_do_handshake(cs);
+        SSL_write(ss, &c, 1);
+        SSL_read(cs, &r, 1);
+        SSL_read(cs, NULL, 0);
+        SSL_read(ss, NULL, 0);
+    }
+}
+
 static int do_handshake_ex(SSL_CTX *sctx, SSL_CTX *cctx, long *c_verify, long *s_verify){
     SSL *ss=SSL_new(sctx), *cs=SSL_new(cctx); BIO *sio=NULL,*cio=NULL; int rc=0;
     if(c_verify) *c_verify = -1;
@@ -311,7 +324,7 @@ int main(int argc,char**argv){
         for(int i=0;i<30;i++){ int r1=SSL_do_handshake(cs); int r2=SSL_do_handshake(ss); if(SSL_is_init_finished(cs)&&SSL_is_init_finished(ss)) break; if(r1<0){int e=SSL_get_error(cs,r1); if(e!=SSL_ERROR_WANT_READ&&e!=SSL_ERROR_WANT_WRITE) break;} if(r2<0){int e=SSL_get_error(ss,r2); if(e!=SSL_ERROR_WANT_READ&&e!=SSL_ERROR_WANT_WRITE) break;} }
         CHECK(!SSL_is_init_finished(cs), "SSL_set_aic_verify causes handshake failure");
         CHECK(SSL_get_verify_result(cs) == X509_V_ERR_AIC_MISSING, "SSL_set_aic_verify gives AIC_MISSING");
-        SSL_free(ss); SSL_free(cs); SSL_CTX_free(s2); SSL_CTX_free(c2); X509_free(cert2); EVP_PKEY_free(key2);
+        SSL_shutdown(ss); SSL_shutdown(cs); SSL_free(ss); SSL_free(cs); SSL_CTX_free(s2); SSL_CTX_free(c2); X509_free(cert2); EVP_PKEY_free(key2);
     }
 
     /* session resumption smoke (behavior unchanged) */
@@ -332,7 +345,7 @@ int main(int argc,char**argv){
         for(int i=0;i<40;i++){ SSL_do_handshake(cs); SSL_do_handshake(ss); if(SSL_is_init_finished(cs)&&SSL_is_init_finished(ss)) break; }
         SSL_SESSION *sess = SSL_get1_session(cs);
         CHECK(sess!=NULL, "obtained session for resumption");
-        SSL_free(ss); SSL_free(cs);
+        SSL_shutdown(ss); SSL_shutdown(cs); SSL_free(ss); SSL_free(cs);
         if (sess) {
             ss=SSL_new(s2); cs=SSL_new(c2); BIO_new_bio_pair(&sio,0,&cio,0); SSL_set_bio(ss,sio,sio); SSL_set_bio(cs,cio,cio);
             SSL_set_session(cs,sess);
@@ -340,7 +353,7 @@ int main(int argc,char**argv){
             for(int i=0;i<40;i++){ SSL_do_handshake(cs); SSL_do_handshake(ss); if(SSL_is_init_finished(cs)&&SSL_is_init_finished(ss)) break; }
             CHECK(SSL_is_init_finished(cs)&&SSL_is_init_finished(ss), "resumed TLS handshake succeeds");
             SSL_SESSION_free(sess);
-            SSL_free(ss); SSL_free(cs);
+            SSL_shutdown(ss); SSL_shutdown(cs); SSL_free(ss); SSL_free(cs);
         }
         SSL_CTX_free(s2); SSL_CTX_free(c2); X509_free(cert); EVP_PKEY_free(key);
     }
@@ -376,9 +389,10 @@ int main(int argc,char**argv){
         for(int i=0;i<40;i++){ SSL_do_handshake(cs); SSL_do_handshake(ss); if(SSL_is_init_finished(cs)&&SSL_is_init_finished(ss)) break; }
         CHECK(SSL_is_init_finished(cs)&&SSL_is_init_finished(ss) && SSL_session_reused(cs)==0,
               "first handshake is not reused");
+        pump_post_handshake(ss, cs);
         sess = SSL_get1_session(cs);
         CHECK(sess != NULL, "obtain session with resumption disabled");
-        SSL_free(ss); SSL_free(cs);
+        SSL_shutdown(ss); SSL_shutdown(cs); SSL_free(ss); SSL_free(cs);
         if (sess) {
             ss=SSL_new(s2); cs=SSL_new(c2); BIO_new_bio_pair(&sio,0,&cio,0);
             SSL_set_bio(ss,sio,sio); SSL_set_bio(cs,cio,cio);
@@ -390,7 +404,96 @@ int main(int argc,char**argv){
             CHECK(SSL_session_reused(cs)==0,
                   "resumption policy forces a fresh handshake");
             SSL_SESSION_free(sess);
-            SSL_free(ss); SSL_free(cs);
+            SSL_shutdown(ss); SSL_shutdown(cs); SSL_free(ss); SSL_free(cs);
+        }
+        SSL_CTX_free(s2); SSL_CTX_free(c2); X509_free(cert); EVP_PKEY_free(key);
+    }
+
+    /* AIC verification disables resumption/early data by default */
+    {
+        X509 *cert=NULL; EVP_PKEY *key=NULL;
+        SSL_CTX *s2=SSL_CTX_new(TLS_server_method());
+        SSL_CTX *c2=SSL_CTX_new(TLS_client_method());
+        SSL_SESSION *sess=NULL;
+        SSL *ss=NULL, *cs=NULL;
+        BIO *sio=NULL, *cio=NULL;
+        CHECK(make_cert(&cert,&key)==1, "make cert for AIC resumption default");
+        CHECK(SSL_CTX_set_max_early_data(c2, 16384)==1, "set early data before AIC");
+        CHECK(SSL_CTX_set_aic_verify(c2, AIC_VERIFY_DEFAULT)==1, "enable AIC verify on client");
+        CHECK(SSL_CTX_get_max_early_data(c2)==0, "AIC verify disables early data");
+        SSL_CTX_use_certificate(s2,cert); SSL_CTX_use_PrivateKey(s2,key);
+        SSL_CTX_set_verify(s2, SSL_VERIFY_NONE, NULL);
+        X509_STORE_add_cert(SSL_CTX_get_cert_store(c2), cert);
+        SSL_CTX_set_verify(c2, SSL_VERIFY_PEER, NULL);
+        SSL_CTX_set_session_cache_mode(c2, SSL_SESS_CACHE_CLIENT);
+        SSL_CTX_set_session_cache_mode(s2, SSL_SESS_CACHE_SERVER);
+        ss=SSL_new(s2); cs=SSL_new(c2); BIO_new_bio_pair(&sio,0,&cio,0);
+        SSL_set_bio(ss,sio,sio); SSL_set_bio(cs,cio,cio);
+        SSL_set_connect_state(cs); SSL_set_accept_state(ss);
+        for(int i=0;i<40;i++){ SSL_do_handshake(cs); SSL_do_handshake(ss); if(SSL_is_init_finished(cs)&&SSL_is_init_finished(ss)) break; }
+        CHECK(SSL_is_init_finished(cs)&&SSL_is_init_finished(ss), "first handshake with AIC flags");
+        pump_post_handshake(ss, cs);
+        sess = SSL_get1_session(cs);
+        CHECK(sess != NULL, "obtain session under AIC default policy");
+        SSL_shutdown(ss); SSL_shutdown(cs); SSL_free(ss); SSL_free(cs);
+        if (sess) {
+            ss=SSL_new(s2); cs=SSL_new(c2); BIO_new_bio_pair(&sio,0,&cio,0);
+            SSL_set_bio(ss,sio,sio); SSL_set_bio(cs,cio,cio);
+            SSL_set_session(cs,sess);
+            SSL_set_connect_state(cs); SSL_set_accept_state(ss);
+            for(int i=0;i<40;i++){ SSL_do_handshake(cs); SSL_do_handshake(ss); if(SSL_is_init_finished(cs)&&SSL_is_init_finished(ss)) break; }
+            CHECK(SSL_is_init_finished(cs)&&SSL_is_init_finished(ss),
+                  "handshake succeeds under AIC default resumption policy");
+            CHECK(SSL_session_reused(cs)==0,
+                  "AIC verify refuses resumption by default");
+            SSL_SESSION_free(sess);
+            SSL_shutdown(ss); SSL_shutdown(cs); SSL_free(ss); SSL_free(cs);
+        }
+        SSL_CTX_free(s2); SSL_CTX_free(c2); X509_free(cert); EVP_PKEY_free(key);
+    }
+
+    /* explicit ALLOW before AIC flags preserves resumption */
+    {
+        X509 *cert=NULL; EVP_PKEY *key=NULL;
+        SSL_CTX *s2=SSL_CTX_new(TLS_server_method());
+        SSL_CTX *c2=SSL_CTX_new(TLS_client_method());
+        SSL_SESSION *sess=NULL;
+        SSL *ss=NULL, *cs=NULL;
+        BIO *sio=NULL, *cio=NULL;
+        CHECK(make_cert(&cert,&key)==1, "make cert for AIC resumption allow");
+        CHECK(SSL_CTX_set_aic_resumption_policy(s2, AIC_RESUMPTION_ALLOW)==1,
+              "set resumption allow on server");
+        CHECK(SSL_CTX_set_aic_resumption_policy(c2, AIC_RESUMPTION_ALLOW)==1,
+              "set resumption allow on client");
+        CHECK(SSL_CTX_set_aic_verify(c2, AIC_VERIFY_DEFAULT)==1,
+              "enable AIC verify after explicit allow");
+        SSL_CTX_use_certificate(s2,cert); SSL_CTX_use_PrivateKey(s2,key);
+        SSL_CTX_set_verify(s2, SSL_VERIFY_NONE, NULL);
+        X509_STORE_add_cert(SSL_CTX_get_cert_store(c2), cert);
+        SSL_CTX_set_verify(c2, SSL_VERIFY_PEER, NULL);
+        SSL_CTX_set_session_cache_mode(c2, SSL_SESS_CACHE_CLIENT);
+        SSL_CTX_set_session_cache_mode(s2, SSL_SESS_CACHE_SERVER);
+        ss=SSL_new(s2); cs=SSL_new(c2); BIO_new_bio_pair(&sio,0,&cio,0);
+        SSL_set_bio(ss,sio,sio); SSL_set_bio(cs,cio,cio);
+        SSL_set_connect_state(cs); SSL_set_accept_state(ss);
+        for(int i=0;i<40;i++){ SSL_do_handshake(cs); SSL_do_handshake(ss); if(SSL_is_init_finished(cs)&&SSL_is_init_finished(ss)) break; }
+        CHECK(SSL_is_init_finished(cs)&&SSL_is_init_finished(ss), "first handshake with explicit allow");
+        pump_post_handshake(ss, cs);
+        sess = SSL_get1_session(cs);
+        SSL_shutdown(ss); SSL_shutdown(cs); SSL_free(ss); SSL_free(cs);
+        if (sess) {
+            ss=SSL_new(s2); cs=SSL_new(c2); BIO_new_bio_pair(&sio,0,&cio,0);
+            SSL_set_bio(ss,sio,sio); SSL_set_bio(cs,cio,cio);
+            CHECK(SSL_SESSION_is_resumable(sess), "allow session resumable");
+            CHECK(SSL_set_session(cs,sess)==1, "allow SSL_set_session");
+            SSL_set_connect_state(cs); SSL_set_accept_state(ss);
+            for(int i=0;i<40;i++){ SSL_do_handshake(cs); SSL_do_handshake(ss); if(SSL_is_init_finished(cs)&&SSL_is_init_finished(ss)) break; }
+            CHECK(SSL_is_init_finished(cs)&&SSL_is_init_finished(ss),
+                  "resumed handshake with explicit allow");
+            CHECK(SSL_session_reused(cs)==1,
+                  "explicit AIC_RESUMPTION_ALLOW permits resumption");
+            SSL_SESSION_free(sess);
+            SSL_shutdown(ss); SSL_shutdown(cs); SSL_free(ss); SSL_free(cs);
         }
         SSL_CTX_free(s2); SSL_CTX_free(c2); X509_free(cert); EVP_PKEY_free(key);
     }
