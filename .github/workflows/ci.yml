@@ -36,3 +36,16 @@ jobs:
         run: make test-sdk
       - name: SDK dist archive and smoke
         run: make check-dist
+
+  sanitizers:
+    runs-on: ubuntu-24.04
+    env:
+      CC: gcc
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch Go reference types
+        run: git clone --depth 1 https://github.com/varwof/types.git ../types
+      - name: ASan/UBSan AIC suite
+        run: make test-asan
+      - name: Short fuzz smoke
+        run: make test-fuzz
