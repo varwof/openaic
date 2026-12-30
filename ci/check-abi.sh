@@ -41,6 +41,7 @@ check_list "$PATCH_DIR/libcrypto-aic.so.3" '^AIC_' abi/libcrypto-aic-symbols.txt
 check_list "$PATCH_DIR/libssl-aic.so.3" 'aic' abi/libssl-aic-symbols.txt 1
 check_list "$SDK_DIR/libopenaic.so.0" '.' abi/libopenaic-symbols.txt 0
 check_list "$SDK_DIR/libopenaic-clc.so.0" '.' abi/libopenaic-clc-symbols.txt 0
+check_list "$SDK_DIR/libopenaic-cjson.so.0" '.' abi/libopenaic-cjson-symbols.txt 0
 
 for pair in "libopenaic.so.0:libopenaic.so.0" "libopenaic-clc.so.0:libopenaic-clc.so.0" "libopenaic-cjson.so.0:libopenaic-cjson.so.0"; do
     lib="${pair%%:*}"
