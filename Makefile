@@ -160,6 +160,11 @@ test-aic: build test-helper
 		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
 		-lcrypto -lssl -Wall -Wextra -O2
 	@./build/replay_store_test
+	@$(CC) -o build/aic_lifecycle_test test/aic_lifecycle_test.c \
+		-Isrc -I$(PATCH_DIR)/include \
+		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
+		-lcrypto -lssl -Wall -Wextra -O2
+	@./build/aic_lifecycle_test test/vectors/out
 	@echo ">> AIC extension tests OK"
 
 # ── patch regeneration ────────────────────────────────────────────────────

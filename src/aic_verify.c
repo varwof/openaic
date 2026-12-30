@@ -1398,6 +1398,17 @@ static int aic_verify_cert_core(X509 *cert, STACK_OF(X509) *untrusted,
                                 const AIC_VERIFY_OPTS *opts,
                                 int *x509_err);
 
+static time_t aic_verify_time(X509_STORE_CTX *ctx)
+{
+    if (ctx != NULL) {
+        X509_VERIFY_PARAM *param = X509_STORE_CTX_get0_param(ctx);
+        if (param != NULL
+            && (X509_VERIFY_PARAM_get_flags(param) & X509_V_FLAG_USE_CHECK_TIME) != 0)
+            return X509_VERIFY_PARAM_get_time(param);
+    }
+    return time(NULL);
+}
+
 /*
  * ── high-level verify ─────────────────────────────────────────────────────
  */
@@ -1589,6 +1600,23 @@ static int aic_verify_cert_core(X509 *cert, STACK_OF(X509) *untrusted,
         if (userCert == NULL) {
             if (x509_err != NULL && *x509_err == X509_V_OK)
                 *x509_err = X509_V_ERR_AIC_PRINCIPAL_NOT_FOUND;
+            goto out;
+        }
+    }
+
+    /* The principal certificate is obtained via a trust callback/untrusted
+     * lookup rather than the verified chain; still enforce its validity
+     * window. Chain/revocation trust remains the callback's responsibility. */
+    if (userCert != NULL) {
+        time_t now = aic_verify_time(ctx);
+        const ASN1_TIME *nb = X509_get0_notBefore(userCert);
+        const ASN1_TIME *na = X509_get0_notAfter(userCert);
+        if (nb != NULL && X509_cmp_time(nb, &now) > 0) {
+            aic_set_err(x509_err, X509_V_ERR_CERT_NOT_YET_VALID);
+            goto out;
+        }
+        if (na != NULL && X509_cmp_time(na, &now) < 0) {
+            aic_set_err(x509_err, X509_V_ERR_CERT_HAS_EXPIRED);
             goto out;
         }
     }

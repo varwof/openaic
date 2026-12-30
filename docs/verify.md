@@ -127,7 +127,13 @@ int rc = AIC_verify_cert(agent_cert, untrusted, &opts);
 `AIC_verify_cert()` searches the `untrusted` stack for a principal certificate
 matching `principalUid.keyHash`. In chain/TLS verification, the store may also
 provide `X509_STORE_set_aic_principal_cb()` to resolve principals by key hash.
-Callbacks must return trusted principal certificates.
+Callbacks must return trusted principal certificates. The AIC layer enforces
+the principal certificate's `notBefore`/`notAfter` validity window; chain
+building and CRL/OCSP revocation of the principal certificate remain the
+callback/trust-store responsibility.
+
+Leaf certificate revocation is handled by OpenSSL's normal chain checks with
+`X509_V_FLAG_CRL_CHECK` (and CRLs in the store), including AIC leaves.
 
 ## Nonce anti-replay
 
