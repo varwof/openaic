@@ -43,78 +43,46 @@ internal static class Program
     private static byte[] B64(JsonElement root, string key)
         => Convert.FromBase64String(root.GetProperty(key).GetString()!);
 
-    // Read the raw extension value (extnValue OCTET STRING contents) from a
-    // standard X.509 certificate. The current aic-lib-dotnet
-    // AicCertificates.ParseAic expects a non-standard double-wrapped value;
-    // using the raw bytes keeps this harness on standard C/Go certificates
-    // while still exercising Aic.Parse/AicValidator/DelegationAuthCrypto.
-    private static byte[] AicExtensionValue(Org.BouncyCastle.X509.X509Certificate cert)
-    {
-        using var netCert = new X509Certificate2(cert.GetEncoded());
-        foreach (System.Security.Cryptography.X509Certificates.X509Extension ext in netCert.Extensions)
-        {
-            if (ext.Oid?.Value == Oids.Aic.Id)
-            {
-                return ext.RawData;
-            }
-        }
-        throw new InvalidOperationException("AIC extension missing");
-    }
-
-    private static Aic ParseAndValidateAicRaw(Org.BouncyCastle.X509.X509Certificate cert)
-    {
-        Aic aic = Aic.Parse(AicExtensionValue(cert));
-        AicValidator.Validate(aic);
-        return aic;
-    }
-
-    private static AsymmetricKeyParameter PrincipalKey(Org.BouncyCastle.X509.X509Certificate cert)
-    {
-        using var netCert = new X509Certificate2(cert.GetEncoded());
-        return SigAlgorithms.PublicKeyFromSpki(netCert.PublicKey.ExportSubjectPublicKeyInfo())
-            ?? throw new InvalidOperationException("unsupported principal key");
-    }
-
     private static void TestAicVectors(string vectors)
     {
         var good = LoadPem(Path.Combine(vectors, "aic-good.pem"));
         var principal = LoadPem(Path.Combine(vectors, "user-principal.pem"));
-        Aic aic = ParseAndValidateAicRaw(good);
+        Aic aic = AicCertificates.ParseAndValidateAic(good);
         Check("aic-good agentId", aic.AgentId == "agent-7");
         Check("aic-good version 1", aic.Version == 1);
         Check("aic-good capability", aic.Capabilities.Count == 1
             && aic.Capabilities[0].SchemeId == "tt"
             && aic.Capabilities[0].CapabilityId == "smart-device");
-        AsymmetricKeyParameter principalKey = PrincipalKey(principal);
-        Check("principal key parsed", true);
+        AsymmetricKeyParameter? principalKey = AicCertificates.CertificatePublicKey(principal);
+        Check("principal key parsed", principalKey is not null);
         byte[] agentSpki = AicCertificates.SpkiDer(good);
         Check("aic-good DA verifies",
-            DelegationAuthCrypto.VerifyAic(aic, principalKey, agentSpki));
+            DelegationAuthCrypto.VerifyAic(aic, principalKey!, agentSpki));
 
         var tamperedCert = LoadPem(Path.Combine(vectors, "aic-tampered.pem"));
-        Aic tampered = ParseAndValidateAicRaw(tamperedCert);
+        Aic tampered = AicCertificates.ParseAndValidateAic(tamperedCert);
         Check("aic-tampered DA rejected",
-            !DelegationAuthCrypto.VerifyAic(tampered, principalKey,
+            !DelegationAuthCrypto.VerifyAic(tampered, principalKey!,
                 AicCertificates.SpkiDer(tamperedCert)));
 
         var v2Cert = LoadPem(Path.Combine(vectors, "aic-v2-good.pem"));
-        Aic aicV2 = ParseAndValidateAicRaw(v2Cert);
+        Aic aicV2 = AicCertificates.ParseAndValidateAic(v2Cert);
         Check("aic-v2 version 2", aicV2.Version == 2);
         Check("aic-v2 DA verifies with agent SPKI",
-            DelegationAuthCrypto.VerifyAic(aicV2, principalKey,
+            DelegationAuthCrypto.VerifyAic(aicV2, principalKey!,
                 AicCertificates.SpkiDer(v2Cert)));
         Check("aic-v2 DA rejected without agent SPKI",
-            !DelegationAuthCrypto.VerifyAic(aicV2, principalKey));
+            !DelegationAuthCrypto.VerifyAic(aicV2, principalKey!));
         var v2TamperedCert = LoadPem(Path.Combine(vectors, "aic-v2-tampered.pem"));
-        Aic aicV2T = ParseAndValidateAicRaw(v2TamperedCert);
+        Aic aicV2T = AicCertificates.ParseAndValidateAic(v2TamperedCert);
         Check("aic-v2 tampered DA rejected",
-            !DelegationAuthCrypto.VerifyAic(aicV2T, principalKey,
+            !DelegationAuthCrypto.VerifyAic(aicV2T, principalKey!,
                 AicCertificates.SpkiDer(v2TamperedCert)));
 
         var critCert = LoadPem(Path.Combine(vectors, "aic-critical-good.pem"));
-        Aic aicCrit = ParseAndValidateAicRaw(critCert);
+        Aic aicCrit = AicCertificates.ParseAndValidateAic(critCert);
         Check("aic-critical DA verifies",
-            DelegationAuthCrypto.VerifyAic(aicCrit, principalKey,
+            DelegationAuthCrypto.VerifyAic(aicCrit, principalKey!,
                 AicCertificates.SpkiDer(critCert)));
 
         Aic raw = Aic.Parse(File.ReadAllBytes(Path.Combine(vectors, "aic.der")));
