@@ -330,9 +330,21 @@ dist-sdk: sdk-libs
 		'Extract into /usr/local (pkg-config prefix is /usr/local) or adjust paths.' \
 		'Patched OpenSSL $(OPENSSL_VERSION); do not mix with system OpenSSL in one process.' \
 		> $(DIST_DIR)/root/usr/local/share/doc/openaic/INSTALL.txt
+	@sh ci/make-sbom.sh $(DIST_DIR)/root/usr/local/share/doc/openaic/SBOM.json \
+		$(DIST_DIR)/root/usr/local/share/doc/openaic/BUILD-INFO.txt
+	@cp -f $(DIST_DIR)/root/usr/local/share/doc/openaic/SBOM.json $(DIST_DIR)/$(DIST_NAME).cdx.json
 	@tar -C $(DIST_DIR)/root/usr/local -czf $(DIST_DIR)/$(DIST_NAME).tar.gz .
 	@(cd $(DIST_DIR) && sha256sum $(DIST_NAME).tar.gz > $(DIST_NAME).tar.gz.sha256)
-	@echo ">> wrote $(DIST_DIR)/$(DIST_NAME).tar.gz (+ .sha256)"
+	@echo ">> wrote $(DIST_DIR)/$(DIST_NAME).tar.gz (+ .sha256 + .cdx.json)"
+
+.PHONY: sign-dist
+sign-dist: dist-sdk
+	@test -n "$(SIGNING_KEY)" || { echo "ERROR: set SIGNING_KEY=<gpg key id or fingerprint>"; exit 1; }
+	@command -v gpg >/dev/null 2>&1 || { echo "ERROR: gpg not found"; exit 1; }
+	@gpg --batch --yes --local-user "$(SIGNING_KEY)" --armor --detach-sign \
+		--output $(DIST_DIR)/$(DIST_NAME).tar.gz.asc \
+		$(DIST_DIR)/$(DIST_NAME).tar.gz
+	@echo ">> wrote $(DIST_DIR)/$(DIST_NAME).tar.gz.asc"
 
 .PHONY: bench
 bench: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a

@@ -22,6 +22,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifdef _WIN32
+# define timegm _mkgmtime
+#endif
 
 #include <openssl/bio.h>
 #include <openssl/err.h>

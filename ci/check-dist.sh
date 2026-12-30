@@ -31,13 +31,18 @@ for f in \
     lib64/pkgconfig/openaic.pc \
     lib64/cmake/openaic/openaicConfig.cmake \
     bin/openaic-tool \
-    share/doc/openaic/LICENSE; do
+    share/doc/openaic/LICENSE \
+    share/doc/openaic/SBOM.json \
+    share/doc/openaic/BUILD-INFO.txt; do
     if [ ! -e "$CHECK/$f" ]; then
         echo "ERROR: dist archive missing $f" >&2
         exit 1
     fi
 done
 
+grep -q '"bomFormat": "CycloneDX"' "$CHECK/share/doc/openaic/SBOM.json"
+grep -q '"name": "openaic"' "$CHECK/share/doc/openaic/SBOM.json"
+grep -q 'openssl_baseline: ' "$CHECK/share/doc/openaic/BUILD-INFO.txt"
 if ! grep -q '^prefix=/usr/local$' "$CHECK/lib64/pkgconfig/openaic.pc"; then
     echo "ERROR: openaic.pc does not use relocatable /usr/local prefix" >&2
     exit 1
