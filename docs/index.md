@@ -28,6 +28,7 @@ Language: [English](#) · [中文](zh-CN/index.md)
 | [config.md](config.md) | Issuing an AIC certificate from an OpenSSL config file (`-extfile`): fields, NCONF pitfalls, full example |
 | [cli.md](cli.md) | `openaic-tool` reference: `print` / `verify` / `verify-jwt` / `cert-jwk` / `spiffe` |
 | [sdk.md](sdk.md) | SDK install and C usage (preview) |
+| [windows.md](windows.md) | Windows MinGW and MSVC (VS2013) build/test notes |
 | [policy.md](policy.md) | Critical-AIC, PQC and replay/resumption policy (preview) |
 
 ## Quick entry points

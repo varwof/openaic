@@ -79,8 +79,10 @@ Verified builds/tests on Linux x86_64 (gcc/clang) and Linux aarch64
 C tests, `make test-openssl`, `make check-abi`, `make test-sdk` and `make bench`.
 Preview Windows support: `make win-cross` cross-compiles patched OpenSSL and
 the C test binaries with mingw-w64 (`x86_64-w64-mingw32-gcc`); the AIC
-extension/chain/TLS/PQC-TLS/lifecycle suites have been run successfully on
-Windows Server 2022. MSVC builds, DLL packaging and POSIX-only helpers
+extension/chain/TLS/PQC-TLS/lifecycle/principal suites have been run
+successfully on Windows Server 2022. A native MSVC 2013 x64 static build of
+patched OpenSSL + tests is also verified (`docs/windows.md`,
+`ci/win-msvc-build-tests.ps1`). DLL packaging and POSIX-only helpers
 (`aick_replay_file`, `aick_nonce_file`) are not yet supported on Windows.
 
 ## Deployment and release notes (preview)
