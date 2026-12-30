@@ -77,7 +77,11 @@ connection must run a fresh AIC verification.
 Verified builds/tests on Linux x86_64 (gcc/clang) and Linux aarch64
 (Raspberry Pi 5, Debian 13, gcc): `make build`, AIC/CLC/PQC-TLS/cross-language
 C tests, `make test-openssl`, `make check-abi`, `make test-sdk` and `make bench`.
-Other platforms/compilers still need CI coverage.
+Preview Windows support: `make win-cross` cross-compiles patched OpenSSL and
+the C test binaries with mingw-w64 (`x86_64-w64-mingw32-gcc`); the AIC
+extension/chain/TLS/PQC-TLS/lifecycle suites have been run successfully on
+Windows Server 2022. MSVC builds, DLL packaging and POSIX-only helpers
+(`aick_replay_file`, `aick_nonce_file`) are not yet supported on Windows.
 
 ## Deployment and release notes (preview)
 

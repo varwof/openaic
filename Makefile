@@ -231,6 +231,10 @@ test-asan:
 check-patch:
 	@sh ci/check-patch.sh
 
+.PHONY: win-cross
+win-cross:
+	@sh ci/win-cross-build.sh
+
 .PHONY: check-abi
 check-abi: sdk-libs
 	@sh ci/check-abi.sh
