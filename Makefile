@@ -278,6 +278,14 @@ test-redis:
 test-sql:
 	@sh ci/sqlite-replay-smoke.sh
 
+.PHONY: test-postgres
+test-postgres:
+	@sh ci/postgres-replay-smoke.sh
+
+.PHONY: test-mysql
+test-mysql:
+	@sh ci/mysql-replay-smoke.sh
+
 .PHONY: test-full
 test-full: $(PATCH_DIR)/libcrypto-aic.a $(PATCH_DIR)/libssl-aic.a
 	@$(MAKE) -C $(PATCH_DIR) -j"$(NPROC)" test \

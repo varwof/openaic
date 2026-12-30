@@ -103,6 +103,65 @@ jobs:
             -OpenSSLDir (Join-Path $root 'build\win-msvc\openssl') `
             -OutDir (Join-Path $root 'build\win-msvc\bin') -Run
 
+  sql-postgres:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: testpass
+          POSTGRES_DB: openaic_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ensure PostgreSQL development headers
+        run: |
+          if ! printf '#include <libpq-fe.h>\n' | cc -x c -E - >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y libpq-dev
+          fi
+      - name: Build and run PostgreSQL replay store test
+        run: make test-postgres
+
+  sql-mysql:
+    runs-on: ubuntu-24.04
+    services:
+      mariadb:
+        image: mariadb:11
+        env:
+          MARIADB_ROOT_PASSWORD: testpass
+          MARIADB_DATABASE: openaic_test
+          MARIADB_USER: openaic
+          MARIADB_PASSWORD: testpass
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mariadb-admin ping -h 127.0.0.1 -uroot -ptestpass"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ensure MariaDB/MySQL development headers
+        run: |
+          if ! command -v mariadb_config >/dev/null 2>&1 && ! command -v mysql_config >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y libmariadb-dev
+          fi
+      - name: Build and run MySQL/MariaDB replay store test
+        env:
+          MYSQL_USER: openaic
+          MYSQL_PASSWORD: testpass
+          MYSQL_DATABASE: openaic_test
+        run: make test-mysql
+
   sql-replay:
     runs-on: ubuntu-24.04
     steps:

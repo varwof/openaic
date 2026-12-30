@@ -85,10 +85,17 @@ behaviour in `docs/verify.md` and the SDK notes in `docs/sdk.md`.
     `INSERT ... ON CONFLICT(nonce) DO UPDATE ... WHERE expires_at <= now`
     upsert, busy timeout and opportunistic expiry cleanup; built/tested in CI
     (`make test-sql`). It targets single-host or shared-local-filesystem use.
-  - For distributed SQL databases, enforce uniqueness atomically, e.g.
-    PostgreSQL `INSERT INTO aic_replay_nonce(nonce, expires_at) VALUES ($1,
-    now() + make_interval(secs => $2)) ON CONFLICT (nonce) DO NOTHING RETURNING
-    1` (0 rows means replay); delete expired rows opportunistically. MySQL can
-    use `INSERT IGNORE` with a unique `nonce` key plus expiry cleanup. All
-    stores must use TTL at least the DA validity/acceptance window and fail
-    closed on connection or transaction errors.
+  - PostgreSQL reference adapter: `examples/replay_store_postgres.c` /
+    `examples/replay_store_postgres.h` (libpq) uses
+    `INSERT ... ON CONFLICT (nonce) DO UPDATE ... WHERE expires_at <= server
+    time RETURNING 1` with server-clock expiry; built/tested against a
+    PostgreSQL 16 service in CI (`make test-postgres`).
+  - MySQL/MariaDB reference adapter: `examples/replay_store_mysql.c` /
+    `examples/replay_store_mysql.h` (libmariadb/libmysqlclient) uses a
+    transactional delete-expired + `INSERT IGNORE` with a
+    `VARBINARY(128)` primary key and server-clock expiry; built/tested against
+    a MariaDB 11 service in CI (`make test-mysql`).
+  - All SQL stores must use TTL at least the DA validity/acceptance window and
+    fail closed on connection or transaction errors; for high-throughput
+    deployments replace the per-check connection with a pool in the same
+    callback.

@@ -1,0 +1,179 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Jijie Wei (varwof)
+ * SPDX-License-Identifier: Apache-2.0
+ */
+#include "replay_store_mysql.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#if defined(__has_include)
+# if __has_include(<mysql.h>)
+#  include <mysql.h>
+# elif __has_include(<mysql/mysql.h>)
+#  include <mysql/mysql.h>
+# else
+#  error "MySQL/MariaDB C client header not found"
+# endif
+#else
+# include <mysql.h>
+#endif
+
+struct aick_replay_mysql_st {
+    char *host;
+    char *port;
+    char *user;
+    char *password;
+    char *database;
+    char *unix_socket;
+    uint32_t default_ttl_seconds;
+};
+
+static char *dup_string(const char *s)
+{
+    size_t n = strlen(s);
+    char *d = malloc(n + 1);
+    if (d != NULL)
+        memcpy(d, s, n + 1);
+    return d;
+}
+
+static int copy_opt(const char *src, char **dst)
+{
+    *dst = NULL;
+    if (src == NULL || src[0] == '\0')
+        return 0;
+    *dst = dup_string(src);
+    return *dst != NULL ? 0 : -1;
+}
+
+AICK_REPLAY_MYSQL_STORE *aick_replay_mysql_new(
+    const AICK_REPLAY_MYSQL_OPTS *opts)
+{
+    AICK_REPLAY_MYSQL_STORE *s;
+
+    if (opts == NULL || opts->host == NULL || opts->host[0] == '\0'
+        || opts->user == NULL || opts->user[0] == '\0'
+        || opts->database == NULL || opts->database[0] == '\0'
+        || opts->default_ttl_seconds == 0)
+        return NULL;
+    s = calloc(1, sizeof(*s));
+    if (s == NULL)
+        return NULL;
+    s->host = dup_string(opts->host);
+    s->user = dup_string(opts->user);
+    s->database = dup_string(opts->database);
+    s->default_ttl_seconds = opts->default_ttl_seconds;
+    if (s->host == NULL || s->user == NULL || s->database == NULL
+        || copy_opt(opts->port, &s->port) != 0
+        || copy_opt(opts->password, &s->password) != 0
+        || copy_opt(opts->unix_socket, &s->unix_socket) != 0) {
+        aick_replay_mysql_free(s);
+        return NULL;
+    }
+    return s;
+}
+
+void aick_replay_mysql_free(AICK_REPLAY_MYSQL_STORE *store)
+{
+    if (store == NULL)
+        return;
+    free(store->host);
+    free(store->port);
+    free(store->user);
+    free(store->password);
+    free(store->database);
+    free(store->unix_socket);
+    free(store);
+}
+
+int aick_replay_mysql_check(const unsigned char *nonce, size_t nonce_len,
+                            uint32_t ttl_seconds, void *arg)
+{
+    static const char hex[] = "0123456789abcdef";
+    AICK_REPLAY_MYSQL_STORE *s = arg;
+    MYSQL *conn = NULL;
+    char *hexnonce = NULL;
+    char *del_sql = NULL;
+    char *ins_sql = NULL;
+    uint32_t ttl;
+    unsigned int port = 3306;
+    unsigned int timeout = 5;
+    size_t i, sql_cap;
+    int in_tx = 0;
+    int ret = 0;
+
+    if (s == NULL || nonce == NULL || nonce_len == 0 || nonce_len > 128)
+        return 0;
+    ttl = ttl_seconds != 0 ? ttl_seconds : s->default_ttl_seconds;
+    if (ttl == 0)
+        return 0;
+    if (s->port != NULL)
+        port = (unsigned int)atoi(s->port);
+    hexnonce = malloc(nonce_len * 2 + 1);
+    if (hexnonce == NULL)
+        return 0;
+    for (i = 0; i < nonce_len; i++) {
+        hexnonce[i * 2] = hex[nonce[i] >> 4];
+        hexnonce[i * 2 + 1] = hex[nonce[i] & 0x0f];
+    }
+    hexnonce[nonce_len * 2] = '\0';
+    sql_cap = strlen(hexnonce) + 256;
+    del_sql = malloc(sql_cap);
+    ins_sql = malloc(sql_cap + 32);
+    if (del_sql == NULL || ins_sql == NULL)
+        goto out;
+    snprintf(del_sql, sql_cap,
+             "DELETE FROM aic_replay_nonce WHERE nonce=X'%s' "
+             "AND expires_at<=UNIX_TIMESTAMP()", hexnonce);
+    snprintf(ins_sql, sql_cap + 32,
+             "INSERT IGNORE INTO aic_replay_nonce(nonce, expires_at) "
+             "VALUES (X'%s', UNIX_TIMESTAMP()+%u)", hexnonce, ttl);
+
+    conn = mysql_init(NULL);
+    if (conn == NULL)
+        goto out;
+    mysql_options(conn, MYSQL_OPT_CONNECT_TIMEOUT, &timeout);
+    mysql_options(conn, MYSQL_OPT_READ_TIMEOUT, &timeout);
+    mysql_options(conn, MYSQL_OPT_WRITE_TIMEOUT, &timeout);
+    if (mysql_real_connect(conn, s->host,
+                           s->user,
+                           s->password != NULL ? s->password : "",
+                           s->database, port, s->unix_socket, 0) == NULL)
+        goto out;
+    if (mysql_query(conn,
+                    "CREATE TABLE IF NOT EXISTS aic_replay_nonce ("
+                    " nonce VARBINARY(128) NOT NULL PRIMARY KEY,"
+                    " expires_at BIGINT NOT NULL,"
+                    " KEY aic_replay_nonce_expires (expires_at)"
+                    ") ENGINE=InnoDB") != 0)
+        goto out;
+    if (mysql_query(conn, "START TRANSACTION") != 0)
+        goto out;
+    in_tx = 1;
+    if (mysql_query(conn, del_sql) != 0)
+        goto out;
+    if (mysql_query(conn, ins_sql) != 0)
+        goto out;
+    ret = mysql_affected_rows(conn) == 1 ? 1 : 0;
+    if (mysql_query(conn, "COMMIT") != 0) {
+        ret = 0;
+        goto out;
+    }
+    in_tx = 0;
+    if (ret == 1)
+        (void)mysql_query(conn,
+                          "DELETE FROM aic_replay_nonce "
+                          "WHERE expires_at<=UNIX_TIMESTAMP()");
+out:
+    if (conn != NULL) {
+        if (in_tx)
+            (void)mysql_query(conn, "ROLLBACK");
+        mysql_close(conn);
+    }
+    free(hexnonce);
+    free(del_sql);
+    free(ins_sql);
+    return ret;
+}
