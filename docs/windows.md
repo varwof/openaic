@@ -1,7 +1,8 @@
 # Windows build notes (preview)
 
 Two toolchains have been exercised for the C SDK on Windows Server 2022 /
-WinPE test VMs:
+WinPE test VMs and in GitHub Actions (`windows-latest`, MSVC with Go-generated
+vectors):
 
 1. **MinGW-w64 cross-build** (`make win-cross` on Linux, `ci/win-cross-build.sh`):
    static patched OpenSSL + AIC test binaries.
@@ -102,7 +103,6 @@ The same suites also passed with the MinGW-w64 cross-build on Windows Server
 
 ## Not yet supported on Windows
 
-- MSVC installer/pdb signing and MSVC CI runner (preview DLL build is verified);
+- MSVC installer/pdb signing;
 - `aick_nonce_file` has no Windows multi-process file lock yet (single-process only);
-- Windows-native socket/TLS interop test and CI runners;
-- Builds with newer MSVC toolsets (expected to be easier; untested here).
+- Windows-native socket/TLS interop test (CI runs the seven MSVC C tests only).

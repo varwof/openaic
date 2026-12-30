@@ -90,9 +90,16 @@ patched OpenSSL + tests is also verified (`docs/windows.md`,
 `ci/win-msvc-build-tests.ps1`). VC2013 DLL builds
 (`libcrypto-3-x64-aic.dll`/`libssl-3-x64-aic.dll` + `openaic-cjson.dll`/
 `openaic.dll`/`openaic-clc.dll`) and the DLL consumer smoke are also verified
-(`ci/win-msvc-build-dlls.ps1`). Windows installer/pdb signing and Windows
+(`ci/win-msvc-build-dlls.ps1`). GitHub Actions also runs the MSVC tests on
+`windows-latest`. Windows installer/pdb signing and Windows
 multi-process locking for `aick_nonce_file` are not yet supported;
 `aick_replay_file` works on Windows (Win32 CRT path).
+
+macOS arm64 (GitHub-hosted macOS 26 runner, Apple clang, Go 1.26, Temurin
+Java 17 and .NET 8) runs `make check-patch` and `make test-all` in CI: the C
+CLC/AIC/TLS suites, C↔Go and C↔Java TLS 1.3 interop, and C↔.NET interop. On
+macOS, .NET `SslStream` uses SecureTransport, which lacks TLS 1.3 support, so
+the .NET leg negotiates TLS 1.2; Linux CI validates the .NET TLS 1.3 leg.
 
 ## Deployment and release notes (preview)
 
