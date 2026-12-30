@@ -3885,10 +3885,10 @@ index 5917bd4..a8ccc62 100644
              /* SSLfatal() already called */
              goto err;
 diff --git a/util/libcrypto.num b/util/libcrypto.num
-index ceb4948..ba01858 100644
+index ceb4948..50e0d11 100644
 --- a/util/libcrypto.num
 +++ b/util/libcrypto.num
-@@ -5924,3 +5924,66 @@ OSSL_AA_DIST_POINT_free                 6051	3_5_0	EXIST::FUNCTION:
+@@ -5924,3 +5924,70 @@ OSSL_AA_DIST_POINT_free                 6051	3_5_0	EXIST::FUNCTION:
  OSSL_AA_DIST_POINT_new                  6052	3_5_0	EXIST::FUNCTION:
  OSSL_AA_DIST_POINT_it                   6053	3_5_0	EXIST::FUNCTION:
  PEM_ASN1_write_bio_ctx                  6054	3_5_0	EXIST::FUNCTION:
@@ -3955,6 +3955,10 @@ index ceb4948..ba01858 100644
 +AIC_openaic_version                     6115	3_5_0	EXIST::FUNCTION:
 +AIC_replay_set_ttl                      6116	3_5_0	EXIST::FUNCTION:
 +AIC_replay_set_store                    6117	3_5_0	EXIST::FUNCTION:
++AIC_AGENTKEYBINDING_free                 6118	3_5_0	EXIST::FUNCTION:
++AIC_AGENTKEYBINDING_it                   6119	3_5_0	EXIST::FUNCTION:
++AIC_AGENTKEYBINDING_new                  6120	3_5_0	EXIST::FUNCTION:
++AIC_is_pqc_signature_oid                 6121	3_5_0	EXIST::FUNCTION:
 diff --git a/util/libssl.num b/util/libssl.num
 index dabf3b0..9b3a8ac 100644
 --- a/util/libssl.num

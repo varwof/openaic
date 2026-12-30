@@ -1,3 +1,6 @@
+AIC_AGENTKEYBINDING_free
+AIC_AGENTKEYBINDING_it
+AIC_AGENTKEYBINDING_new
 AIC_CAPABILITY_free
 AIC_CAPABILITY_it
 AIC_CAPABILITY_new
@@ -21,6 +24,7 @@ AIC_free
 AIC_get_capabilities
 AIC_get_delegationAuthorization
 AIC_get_principalUid
+AIC_is_pqc_signature_oid
 AIC_it
 AIC_new
 AIC_openaic_version
