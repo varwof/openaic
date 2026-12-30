@@ -12,18 +12,22 @@ function Initialize-MsvcEnvironment {
 
     if (-not $VC) {
         $toolsets = @()
-        foreach ($base in @(
-            'C:\Program Files\Microsoft Visual Studio\2022',
-            'C:\Program Files (x86)\Microsoft Visual Studio\2022'
-        )) {
-            if (Test-Path $base) {
-                foreach ($edition in (Get-ChildItem $base -Directory -ErrorAction SilentlyContinue)) {
-                    $msvcRoot = Join-Path $edition.FullName 'VC\Tools\MSVC'
-                    if (Test-Path $msvcRoot) {
-                        $toolsets += Get-ChildItem $msvcRoot -Directory -ErrorAction SilentlyContinue
-                    }
+        $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+        if (Test-Path $vswhere) {
+            $installPaths = @(& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath)
+            foreach ($p in $installPaths) {
+                if (-not $p) { continue }
+                $msvcRoot = Join-Path $p.Trim() 'VC\Tools\MSVC'
+                if (Test-Path $msvcRoot) {
+                    $toolsets += Get-ChildItem $msvcRoot -Directory -ErrorAction SilentlyContinue
                 }
             }
+        }
+        foreach ($pattern in @(
+            'C:\Program Files\Microsoft Visual Studio\2022\*\VC\Tools\MSVC\*',
+            'C:\Program Files (x86)\Microsoft Visual Studio\2022\*\VC\Tools\MSVC\*'
+        )) {
+            $toolsets += Get-Item $pattern -ErrorAction SilentlyContinue
         }
         $toolset = $toolsets | Sort-Object Name -Descending | Select-Object -First 1
         if ($toolset) {
