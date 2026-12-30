@@ -70,9 +70,10 @@ Build-Dll 'openaic' $sdkSources "$Root\abi\libopenaic-symbols.txt" @($cjsonLib)
 $openaicLib = Join-Path $OutDir 'openaic.lib'
 $clcSources = @("$Root\clc\clc.c", "$Root\clc\jcs.c",
     "$Root\clc\clc_profile_util.c", "$Root\clc\clc_digest.c",
-    "$Root\clc\clc_time.c", "$Root\clc\clc_action.c")
+    "$Root\clc\clc_time.c", "$Root\clc\clc_action.c",
+    "$Root\src\aick_digest.c")
 Build-Dll 'openaic-clc' $clcSources "$Root\abi\libopenaic-clc-symbols.txt" `
-    @($cjsonLib, $openaicLib)
+    @($cjsonLib)
 
 $consumerLog = Join-Path $OutDir 'sdk_dll_consumer.build.log'
 $consumerExe = Join-Path $OutDir 'sdk_dll_consumer.exe'

@@ -103,6 +103,32 @@ jobs:
             -OpenSSLDir (Join-Path $root 'build\win-msvc\openssl') `
             -OutDir (Join-Path $root 'build\win-msvc\bin') -Run
 
+  windows-dll:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ensure native Windows Perl
+        run: |
+          . .\ci\win-msvc-env.ps1
+          $perl = Resolve-NativePerl
+          if (-not $perl) {
+            choco install strawberryperl -y --no-progress
+            $perl = Resolve-NativePerl
+          }
+          if (-not $perl) { throw 'no native Windows Perl available' }
+          Write-Host "Using Perl: $perl"
+      - name: Build patched OpenSSL (MSVC shared)
+        run: .\ci\win-msvc-build-openssl.ps1 -BuildDir build\win-msvc\openssl-shared -Shared
+      - name: Build SDK DLLs and consumer
+        run: |
+          $root = (Get-Location).Path
+          .\ci\win-msvc-build-dlls.ps1 -Root $root `
+            -OpenSSLDir (Join-Path $root 'build\win-msvc\openssl-shared') `
+            -OutDir (Join-Path $root 'build\win-msvc\bin-dll')
+
   macos:
     runs-on: macos-26
     env:
