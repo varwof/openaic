@@ -58,8 +58,14 @@ $gitCmd = Get-Command git.exe -ErrorAction SilentlyContinue
 Push-Location $source
 try {
     if ($gitCmd) {
+        # Prevent git from finding a parent repository and silently skipping
+        # patch paths outside the extracted OpenSSL tree.
+        $env:GIT_CEILING_DIRECTORIES = Split-Path $source -Parent
         & $gitCmd.Source apply $PatchFile
         if ($LASTEXITCODE -ne 0) { throw 'git apply failed' }
+        if (-not (Test-Path (Join-Path $source 'include\openssl\aic.h'))) {
+            throw 'AIC patch did not apply to the OpenSSL source tree'
+        }
     } else {
         throw 'git.exe is required to apply the AIC patch'
     }
