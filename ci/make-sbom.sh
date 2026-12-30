@@ -2,16 +2,18 @@
 # ci/make-sbom.sh <sbom.json> <build-info.txt>
 set -eu
 
-cd "$(dirname "$0")/.."
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$SCRIPT_DIR/.."
+. "$SCRIPT_DIR/sha256-compat.sh"
 SBOM="${1:?sbom path required}"
 INFO="${2:?build info path required}"
 VERSION="${OPENAIC_VERSION:-$(sed -n 's/^OPENAIC_VERSION[[:space:]]*?*=[[:space:]]*//p' config.mk)}"
 OPENSSL_VERSION="$(sed -n 's/^OPENSSL_VERSION[[:space:]]*:=[[:space:]]*//p' config.mk)"
 PATCH_FILE="${PATCH_FILE:-$(sed -n 's/^PATCH_FILE[[:space:]]*:=[[:space:]]*//p' config.mk)}"
 TARBALL="${OPENSSL_TARBALL:-openssl-${OPENSSL_VERSION}.tar.gz}"
-TAR_SHA="$(sha256sum "$TARBALL" 2>/dev/null | awk '{print $1}' || echo unknown)"
-PATCH_SHA="$(sha256sum "$PATCH_FILE" | awk '{print $1}')"
-CJSON_SHA="$(cat lib/cjson/cJSON.c lib/cjson/cJSON.h | sha256sum | awk '{print $1}')"
+TAR_SHA="$(sha256_file "$TARBALL" 2>/dev/null || echo unknown)"
+PATCH_SHA="$(sha256_file "$PATCH_FILE")"
+CJSON_SHA="$(cat lib/cjson/cJSON.c lib/cjson/cJSON.h | sha256_stdin)"
 GIT_REV="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
 BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 

@@ -104,12 +104,21 @@ jobs:
             -OutDir (Join-Path $root 'build\win-msvc\bin') -Run
 
   macos:
-    runs-on: macos-15
+    runs-on: macos-26
+    env:
+      REQUIRE_TLS_INTEROP: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
       - name: Fetch Go reference types
         run: git clone --depth 1 https://github.com/varwof/types.git ../types
       - name: Fetch CLC reference corpus

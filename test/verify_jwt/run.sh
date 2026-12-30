@@ -3,6 +3,9 @@
 # Requires: build/openaic-tool and test/verify_jwt/out filled by the Go mint.
 set -u
 cd "$(dirname "$0")/../.." || exit 1
+if [ "$(uname -s)" = "Darwin" ] && [ -d patch-dir ]; then
+    export DYLD_LIBRARY_PATH="$PWD/patch-dir${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+fi
 T=build/openaic-tool
 OUT=test/verify_jwt/out
 fails=0

@@ -1,5 +1,17 @@
 include config.mk
 
+# ── platform helpers ─────────────────────────────────────────────────────
+UNAME_S := $(shell uname -s 2>/dev/null || echo unknown)
+ifeq ($(UNAME_S),Darwin)
+SHA256SUM ?= shasum -a 256
+NPROC := $(shell sysctl -n hw.ncpu 2>/dev/null || echo 2)
+TEST_ENV = DYLD_LIBRARY_PATH=$(abspath $(PATCH_DIR))$(if $(DYLD_LIBRARY_PATH),:$(DYLD_LIBRARY_PATH))
+else
+SHA256SUM ?= sha256sum
+NPROC := $(NPROC)
+TEST_ENV =
+endif
+
 # ── downloads ─────────────────────────────────────────────────────────────
 .PHONY: fetch
 fetch:
@@ -14,7 +26,7 @@ fetch:
 		curl -fL -o $(OPENSSL_TARBALL).sha256 $(OPENSSL_URL_BASE)/$(OPENSSL_TARBALL).sha256; \
 	}
 	@echo ">> verifying sha256"
-	@cd $(CURDIR) && sha256sum -c $(OPENSSL_TARBALL).sha256
+	@cd $(CURDIR) && $(SHA256SUM) -c $(OPENSSL_TARBALL).sha256
 
 .PHONY: extract
 extract: fetch
@@ -59,7 +71,7 @@ build: $(PATCH_STAMP)
 # ── tests ─────────────────────────────────────────────────────────────────
 .PHONY: test
 test: build
-	@$(MAKE) -C $(PATCH_DIR) -j"$(shell nproc 2>/dev/null || echo 2)" test >/tmp/openaic-ossl-test.log 2>&1 || { \
+	@$(MAKE) -C $(PATCH_DIR) -j"$(NPROC)" test >/tmp/openaic-ossl-test.log 2>&1 || { \
 		echo ">> OpenSSL test failure, tail:"; tail -40 /tmp/openaic-ossl-test.log; exit 1; }
 	@echo ">> OpenSSL test suite OK"
 	$(MAKE) test-helper
@@ -149,27 +161,27 @@ test-aic: build test-helper
 		-Ilib -Ilib/cjson -Isrc -I$(PATCH_DIR)/include \
 		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
 		-lcrypto-aic -lssl-aic -Wall -Wextra -O2
-	@./build/aic_ext_test test/vectors/out
+	@$(TEST_ENV) ./build/aic_ext_test test/vectors/out
 	@$(CC) -o build/aic_chain_test test/aic_chain_test.c lib/openaic.c lib/cjson/cJSON.c \
 		-Ilib -Ilib/cjson -Isrc -I$(PATCH_DIR)/include \
 		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
 		-lcrypto-aic -lssl-aic -Wall -Wextra -O2
-	@./build/aic_chain_test test/vectors/out
+	@$(TEST_ENV) ./build/aic_chain_test test/vectors/out
 	@$(CC) -o build/replay_store_test test/replay_store_test.c src/aick_replay_file.c \
 		-Isrc -I$(PATCH_DIR)/include \
 		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
 		-lcrypto-aic -lssl-aic -Wall -Wextra -O2
-	@./build/replay_store_test
+	@$(TEST_ENV) ./build/replay_store_test
 	@$(CC) -o build/aic_lifecycle_test test/aic_lifecycle_test.c \
 		-Isrc -I$(PATCH_DIR)/include \
 		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
 		-lcrypto-aic -lssl-aic -Wall -Wextra -O2
-	@./build/aic_lifecycle_test test/vectors/out
+	@$(TEST_ENV) ./build/aic_lifecycle_test test/vectors/out
 	@$(CC) -o build/principal_store_test test/principal_store_test.c src/aick_principal.c \
 		-Ilib -Ilib/cjson -Isrc -I$(PATCH_DIR)/include \
 		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
 		-lcrypto-aic -lssl-aic -Wall -Wextra -O2
-	@./build/principal_store_test test/vectors/out
+	@$(TEST_ENV) ./build/principal_store_test test/vectors/out
 	@echo ">> AIC extension tests OK"
 
 # ── patch regeneration ────────────────────────────────────────────────────
@@ -187,11 +199,11 @@ test-tls: $(PATCH_DIR)/libcrypto-aic.a $(PATCH_DIR)/libssl-aic.a
 	@$(CC) -o build/aic_tls_test test/aic_tls_test.c 		-Isrc -I$(PATCH_DIR)/include \
 		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
 		-lssl-aic -lcrypto-aic -Wall -Wextra -O2
-	@./build/aic_tls_test test/vectors/out
+	@$(TEST_ENV) ./build/aic_tls_test test/vectors/out
 	@$(CC) -o build/aic_pqc_tls_test test/aic_pqc_tls_test.c -Isrc -I$(PATCH_DIR)/include \
 		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
 		-lssl-aic -lcrypto-aic -Wall -Wextra -O2
-	@./build/aic_pqc_tls_test test/vectors/out
+	@$(TEST_ENV) ./build/aic_pqc_tls_test test/vectors/out
 	@echo ">> AIC TLS tests OK"
 
 .PHONY: test-tls-interop
@@ -205,7 +217,7 @@ test-cross: $(PATCH_DIR)/libcrypto-aic.a $(PATCH_DIR)/libssl-aic.a
 		lib/cjson/cJSON.c -Ilib/cjson -Isrc -I$(PATCH_DIR)/include \
 		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
 		-lcrypto-aic -lssl-aic -Wall -Wextra -O2
-	@./build/aic_cross_language_test test/cross_language
+	@$(TEST_ENV) ./build/aic_cross_language_test test/cross_language
 	@$(CC) -o build/clc_cross_language test/clc_cross_language.c \
 		clc/clc.c clc/jcs.c lib/cjson/cJSON.c -Iclc -Ilib/cjson \
 		-Wall -Wextra -O2 -lm
@@ -218,7 +230,7 @@ test-all: test-clc test-aic test-tls test-tls-interop test-verify-jwt test-cross
 
 .PHONY: test-openssl
 test-openssl: $(PATCH_DIR)/libcrypto-aic.a $(PATCH_DIR)/libssl-aic.a
-	@$(MAKE) -C $(PATCH_DIR) -j"$(shell nproc 2>/dev/null || echo 2)" test \
+	@$(MAKE) -C $(PATCH_DIR) -j"$(NPROC)" test \
 		TESTS="test_x509 test_internal_x509 test_verify test_ssl test_sslapi test_ordinals" >/tmp/openaic-ossl-targeted.log 2>&1 || { \
 		echo ">> OpenSSL targeted test failure, tail:"; tail -40 /tmp/openaic-ossl-targeted.log; exit 1; }
 	@echo ">> OpenSSL targeted tests OK"
@@ -245,7 +257,7 @@ test-fuzz:
 
 .PHONY: test-full
 test-full: $(PATCH_DIR)/libcrypto-aic.a $(PATCH_DIR)/libssl-aic.a
-	@$(MAKE) -C $(PATCH_DIR) -j"$(shell nproc 2>/dev/null || echo 2)" test \
+	@$(MAKE) -C $(PATCH_DIR) -j"$(NPROC)" test \
 		>/tmp/openaic-ossl-test.log 2>&1 || { \
 		echo ">> OpenSSL full test failure, tail:"; tail -40 /tmp/openaic-ossl-test.log; exit 1; }
 	@echo ">> OpenSSL full test suite OK"
@@ -345,7 +357,7 @@ dist-sdk: sdk-libs
 		$(DIST_DIR)/root/usr/local/openaic/share/doc/openaic/BUILD-INFO.txt
 	@cp -f $(DIST_DIR)/root/usr/local/openaic/share/doc/openaic/SBOM.json $(DIST_DIR)/$(DIST_NAME).cdx.json
 	@tar -C $(DIST_DIR)/root/usr/local/openaic -czf $(DIST_DIR)/$(DIST_NAME).tar.gz .
-	@(cd $(DIST_DIR) && sha256sum $(DIST_NAME).tar.gz > $(DIST_NAME).tar.gz.sha256)
+	@(cd $(DIST_DIR) && $(SHA256SUM) $(DIST_NAME).tar.gz > $(DIST_NAME).tar.gz.sha256)
 	@echo ">> wrote $(DIST_DIR)/$(DIST_NAME).tar.gz (+ .sha256 + .cdx.json)"
 
 .PHONY: sign-dist
@@ -366,7 +378,7 @@ bench: $(PATCH_DIR)/libcrypto-aic.a $(PATCH_DIR)/libssl-aic.a
 	@$(CC) -o build/aic_bench test/aic_bench.c -Isrc -I$(PATCH_DIR)/include \
 		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
 		-lssl-aic -lcrypto-aic -Wall -Wextra -O2
-	@./build/aic_bench test/vectors/out $(ITERS)
+	@$(TEST_ENV) ./build/aic_bench test/vectors/out $(ITERS)
 
 .PHONY: check-dist
 check-dist: dist-sdk

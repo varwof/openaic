@@ -2,7 +2,9 @@
 # ci/check-dist.sh — verify the SDK distribution archive and consumer build.
 set -eu
 
-cd "$(dirname "$0")/.."
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$SCRIPT_DIR/.."
+. "$SCRIPT_DIR/sha256-compat.sh"
 TOP="$PWD"
 VERSION="${OPENAIC_VERSION:-$(sed -n 's/^OPENAIC_VERSION[[:space:]]*?*=[[:space:]]*//p' config.mk)}"
 TAR="$TOP/build/dist/openaic-${VERSION}.tar.gz"
@@ -12,7 +14,7 @@ if [ ! -f "$TAR" ]; then
     echo "ERROR: missing $TAR (run make dist-sdk)" >&2
     exit 1
 fi
-(cd "$(dirname "$TAR")" && sha256sum -c "$(basename "$SHA")" >/dev/null)
+(cd "$(dirname "$TAR")" && sha256_check "$(basename "$SHA")")
 
 CHECK="$TOP/build/dist-check"
 rm -rf "$CHECK"

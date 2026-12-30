@@ -7,6 +7,11 @@ cd "$(dirname "$0")/.."
 PATCH_DIR="${PATCH_DIR:-patch-dir}"
 V=test/vectors/out
 
+if [ "$(uname -s)" = "Darwin" ] && [ -d "$PATCH_DIR" ]; then
+    DYLD_LIBRARY_PATH="$PWD/$PATCH_DIR${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+    export DYLD_LIBRARY_PATH
+fi
+
 if [ ! -f "$V/aic-good.pem" ]; then
     (cd test/vectors && go mod tidy && go run . -out out/)
 fi
