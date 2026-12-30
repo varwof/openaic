@@ -96,10 +96,14 @@ multi-process locking for `aick_nonce_file` are not yet supported;
 `aick_replay_file` works on Windows (Win32 CRT path).
 
 macOS arm64 (GitHub-hosted macOS 26 runner, Apple clang, Go 1.26, Temurin
-Java 17 and .NET 8) runs `make check-patch` and `make test-all` in CI: the C
-CLC/AIC/TLS suites, C↔Go and C↔Java TLS 1.3 interop, and C↔.NET interop. On
-macOS, .NET `SslStream` uses SecureTransport, which lacks TLS 1.3 support, so
-the .NET leg negotiates TLS 1.2; Linux CI validates the .NET TLS 1.3 leg.
+Java 17 and .NET 8) runs `make check-patch`, `make test-all`, `make test-sdk`,
+`make check-abi` and `make check-dist` in CI: the C CLC/AIC/TLS suites,
+C↔Go and C↔Java TLS 1.3 interop, C↔.NET interop, and the SDK consumer/dist
+checks. SDK shared libraries are `libopenaic*.0.dylib` with `@rpath` install
+names; patched OpenSSL dylibs (`libcrypto-aic.3.dylib`/`libssl-aic.3.dylib`)
+use `@rpath` as well. On macOS, .NET `SslStream` uses SecureTransport, which
+lacks TLS 1.3 support, so the .NET leg negotiates TLS 1.2; Linux CI validates
+the .NET TLS 1.3 leg.
 
 ## Deployment and release notes (preview)
 

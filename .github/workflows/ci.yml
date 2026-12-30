@@ -127,3 +127,9 @@ jobs:
         run: make check-patch
       - name: Public SDK tests
         run: make test-all
+      - name: SDK consumer smoke
+        run: make test-sdk
+      - name: ABI snapshot
+        run: make check-abi
+      - name: SDK dist archive and smoke
+        run: make check-dist

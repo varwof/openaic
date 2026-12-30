@@ -21,15 +21,17 @@ rm -rf "$CHECK"
 mkdir -p "$CHECK"
 tar -xzf "$TAR" -C "$CHECK"
 
+if [ "$(uname -s)" = "Darwin" ]; then
+    LIB_FILES="lib64/libopenaic.0.dylib lib64/libopenaic-clc.0.dylib lib64/libopenaic-cjson.0.dylib lib64/libssl-aic.3.dylib lib64/libcrypto-aic.3.dylib"
+else
+    LIB_FILES="lib64/libopenaic.so.0 lib64/libopenaic-clc.so.0 lib64/libopenaic-cjson.so.0 lib64/libssl-aic.so.3 lib64/libcrypto-aic.so.3"
+fi
+
 for f in \
     include/openssl/aic.h \
     include/openaic/openaic.h \
     include/openaic/clc.h \
-    lib64/libopenaic.so.0 \
-    lib64/libopenaic-clc.so.0 \
-    lib64/libopenaic-cjson.so.0 \
-    lib64/libssl-aic.so.3 \
-    lib64/libcrypto-aic.so.3 \
+    $LIB_FILES \
     lib64/pkgconfig/openaic.pc \
     lib64/cmake/openaic/openaicConfig.cmake \
     bin/openaic-tool \

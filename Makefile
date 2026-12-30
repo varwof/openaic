@@ -6,10 +6,22 @@ ifeq ($(UNAME_S),Darwin)
 SHA256SUM ?= shasum -a 256
 NPROC := $(shell sysctl -n hw.ncpu 2>/dev/null || echo 2)
 TEST_ENV = DYLD_LIBRARY_PATH=$(abspath $(PATCH_DIR))$(if $(DYLD_LIBRARY_PATH),:$(DYLD_LIBRARY_PATH))
+SDK_SHLIB_EXT := 0.dylib
+SDK_DEV_EXT := dylib
+SDK_SHARED_FLAG := -dynamiclib
+SDK_SHARED_GLOB := build/sdk/libopenaic*.dylib
+OPENSSL_SHLIB_EXT := 3.dylib
+SDK_SHLIB_ID = -Wl,-install_name,@rpath/$(1).$(SDK_SHLIB_EXT)
 else
 SHA256SUM ?= sha256sum
-NPROC := $(NPROC)
+NPROC := $(shell nproc 2>/dev/null || echo 2)
 TEST_ENV =
+SDK_SHLIB_EXT := so.0
+SDK_DEV_EXT := so
+SDK_SHARED_FLAG := -shared
+SDK_SHARED_GLOB := build/sdk/libopenaic*.so*
+OPENSSL_SHLIB_EXT := so.3
+SDK_SHLIB_ID = -Wl,-soname,$(1).$(SDK_SHLIB_EXT)
 endif
 
 # ── downloads ─────────────────────────────────────────────────────────────
@@ -121,7 +133,7 @@ openaic-tool: $(PATCH_DIR)/libcrypto-aic.a $(PATCH_DIR)/libssl-aic.a
 		lib/cjson/cJSON.c src/aick_jwt.c src/aick_jwk.c src/aick_spiffe.c \
 		src/aick_plugin.c src/aick_jwt_bridge.c src/aick_nonce_file.c src/aick_digest.c \
 		-Ilib -Ilib/cjson -Isrc -Iclc -DAICK_HAVE_OPENSSL \
-		-I$(PATCH_DIR)/include -L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
+		-I$(PATCH_DIR)/include $(OPENAIC_TOOL_LDFLAGS) \
 		-lcrypto-aic -lssl-aic -lm -Wall -Wextra -O2
 	@echo ">> openaic-tool built at build/openaic-tool"
 
@@ -278,15 +290,23 @@ OPENAIC_SDK_INCDIR := $(DESTDIR)$(OPENAIC_SDK_PREFIX)/include
 OPENAIC_SDK_BINDIR := $(DESTDIR)$(OPENAIC_SDK_PREFIX)/bin
 OPENAIC_SDK_PCDIR  := $(OPENAIC_SDK_LIBDIR)/pkgconfig
 OPENAIC_CFLAGS := -fPIC -Wall -Wextra -O2 -Ilib -Ilib/cjson -Isrc -Iclc -I$(PATCH_DIR)/include -DAICK_HAVE_OPENSSL
+ifeq ($(UNAME_S),Darwin)
+OPENAIC_LDFLAGS := -L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) -Wl,-rpath,@loader_path
+OPENAIC_TOOL_LDFLAGS := $(OPENAIC_LDFLAGS) -Wl,-rpath,@executable_path/../$(OPENAIC_LIBSUBDIR)
+OPENAIC_PC_RPATH = -Wl,-rpath,$(OPENAIC_SDK_PREFIX)/$(OPENAIC_LIBSUBDIR)
+else
 OPENAIC_LDFLAGS := -L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR))
+OPENAIC_TOOL_LDFLAGS := $(OPENAIC_LDFLAGS)
+OPENAIC_PC_RPATH =
+endif
 
 .PHONY: sdk-libs
 sdk-libs: $(PATCH_DIR)/libcrypto-aic.a $(PATCH_DIR)/libssl-aic.a
 	@mkdir -p build/sdk
 	@$(CC) $(OPENAIC_CFLAGS) -c lib/cjson/cJSON.c -o build/sdk/cJSON.o
 	@$(AR) rcs build/sdk/libopenaic-cjson.a build/sdk/cJSON.o
-	@$(CC) -shared -fPIC -o build/sdk/libopenaic-cjson.so.0 $(OPENAIC_CFLAGS) lib/cjson/cJSON.c -Wl,-soname,libopenaic-cjson.so.0
-	@ln -sf libopenaic-cjson.so.0 build/sdk/libopenaic-cjson.so
+	@$(CC) $(SDK_SHARED_FLAG) -fPIC -o build/sdk/libopenaic-cjson.$(SDK_SHLIB_EXT) $(OPENAIC_CFLAGS) lib/cjson/cJSON.c $(call SDK_SHLIB_ID,libopenaic-cjson)
+	@ln -sf libopenaic-cjson.$(SDK_SHLIB_EXT) build/sdk/libopenaic-cjson.$(SDK_DEV_EXT)
 	@$(CC) $(OPENAIC_CFLAGS) -c lib/openaic.c -o build/sdk/openaic.o
 	@$(CC) $(OPENAIC_CFLAGS) -c src/aick_jwt.c -o build/sdk/aick_jwt.o
 	@$(CC) $(OPENAIC_CFLAGS) -c src/aick_jwk.c -o build/sdk/aick_jwk.o
@@ -298,8 +318,8 @@ sdk-libs: $(PATCH_DIR)/libcrypto-aic.a $(PATCH_DIR)/libssl-aic.a
 	@$(CC) $(OPENAIC_CFLAGS) -c src/aick_replay_file.c -o build/sdk/aick_replay_file.o
 	@$(CC) $(OPENAIC_CFLAGS) -c src/aick_principal.c -o build/sdk/aick_principal.o
 	@$(AR) rcs build/sdk/libopenaic.a build/sdk/openaic.o build/sdk/aick_jwt.o build/sdk/aick_jwk.o build/sdk/aick_spiffe.o build/sdk/aick_plugin.o build/sdk/aick_jwt_bridge.o build/sdk/aick_nonce_file.o build/sdk/aick_digest.o build/sdk/aick_replay_file.o build/sdk/aick_principal.o
-	@$(CC) -shared -fPIC -o build/sdk/libopenaic.so.0 build/sdk/openaic.o build/sdk/aick_jwt.o build/sdk/aick_jwk.o build/sdk/aick_spiffe.o build/sdk/aick_plugin.o build/sdk/aick_jwt_bridge.o build/sdk/aick_nonce_file.o build/sdk/aick_digest.o build/sdk/aick_replay_file.o build/sdk/aick_principal.o -Lbuild/sdk -lopenaic-cjson $(OPENAIC_LDFLAGS) -lcrypto-aic -lssl-aic -lm -Wl,-soname,libopenaic.so.0
-	@ln -sf libopenaic.so.0 build/sdk/libopenaic.so
+	@$(CC) $(SDK_SHARED_FLAG) -fPIC -o build/sdk/libopenaic.$(SDK_SHLIB_EXT) build/sdk/openaic.o build/sdk/aick_jwt.o build/sdk/aick_jwk.o build/sdk/aick_spiffe.o build/sdk/aick_plugin.o build/sdk/aick_jwt_bridge.o build/sdk/aick_nonce_file.o build/sdk/aick_digest.o build/sdk/aick_replay_file.o build/sdk/aick_principal.o -Lbuild/sdk -lopenaic-cjson $(OPENAIC_LDFLAGS) -lcrypto-aic -lssl-aic -lm $(call SDK_SHLIB_ID,libopenaic)
+	@ln -sf libopenaic.$(SDK_SHLIB_EXT) build/sdk/libopenaic.$(SDK_DEV_EXT)
 	@$(CC) $(OPENAIC_CFLAGS) -c clc/clc.c -o build/sdk/clc.o
 	@$(CC) $(OPENAIC_CFLAGS) -c clc/jcs.c -o build/sdk/jcs.o
 	@$(CC) $(OPENAIC_CFLAGS) -c clc/clc_profile_util.c -o build/sdk/clc_profile_util.o
@@ -307,10 +327,10 @@ sdk-libs: $(PATCH_DIR)/libcrypto-aic.a $(PATCH_DIR)/libssl-aic.a
 	@$(CC) $(OPENAIC_CFLAGS) -c clc/clc_time.c -o build/sdk/clc_time.o
 	@$(CC) $(OPENAIC_CFLAGS) -c clc/clc_action.c -o build/sdk/clc_action.o
 	@$(AR) rcs build/sdk/libopenaic-clc.a build/sdk/clc.o build/sdk/jcs.o build/sdk/clc_profile_util.o build/sdk/clc_digest.o build/sdk/clc_time.o build/sdk/clc_action.o
-	@$(CC) -shared -fPIC -o build/sdk/libopenaic-clc.so.0 build/sdk/clc.o build/sdk/jcs.o build/sdk/clc_profile_util.o build/sdk/clc_digest.o build/sdk/clc_time.o build/sdk/clc_action.o -Lbuild/sdk -lopenaic-cjson -lm -Wl,-soname,libopenaic-clc.so.0
-	@ln -sf libopenaic-clc.so.0 build/sdk/libopenaic-clc.so
+	@$(CC) $(SDK_SHARED_FLAG) -fPIC -o build/sdk/libopenaic-clc.$(SDK_SHLIB_EXT) build/sdk/clc.o build/sdk/jcs.o build/sdk/clc_profile_util.o build/sdk/clc_digest.o build/sdk/clc_time.o build/sdk/clc_action.o -Lbuild/sdk -lopenaic-cjson -lm $(call SDK_SHLIB_ID,libopenaic-clc)
+	@ln -sf libopenaic-clc.$(SDK_SHLIB_EXT) build/sdk/libopenaic-clc.$(SDK_DEV_EXT)
 	@$(CC) -o build/openaic-tool cmd/openaic-tool/main.c build/sdk/libopenaic.a build/sdk/libopenaic-clc.a build/sdk/libopenaic-cjson.a \
-		$(OPENAIC_CFLAGS) $(OPENAIC_LDFLAGS) -lcrypto-aic -lssl-aic -lm -Wall -Wextra -O2
+		$(OPENAIC_CFLAGS) $(OPENAIC_TOOL_LDFLAGS) -lcrypto-aic -lssl-aic -lm -Wall -Wextra -O2
 	@echo ">> SDK libraries built in build/sdk"
 
 .PHONY: install-sdk
@@ -320,11 +340,11 @@ install-sdk: sdk-libs
 	@cp -f lib/openaic.h lib/cjson/cJSON.h $(OPENAIC_SDK_INCDIR)/openaic/
 	@cp -f src/aick.h src/aick_jwk.h src/aick_spiffe.h src/aick_plugin.h src/aick_jwt_bridge.h src/aick_nonce_file.h src/aick_digest.h src/aick_replay_file.h src/aick_principal.h $(OPENAIC_SDK_INCDIR)/openaic/
 	@cp -f clc/clc.h clc/clc_profile.h $(OPENAIC_SDK_INCDIR)/openaic/
-	@cp -f build/sdk/libopenaic*.a build/sdk/libopenaic*.so* $(OPENAIC_SDK_LIBDIR)/
+	@cp -f build/sdk/libopenaic*.a $(SDK_SHARED_GLOB) $(OPENAIC_SDK_LIBDIR)/
 	@cp -f build/openaic-tool $(OPENAIC_SDK_BINDIR)/
-	@sed -e 's|@PREFIX@|$(OPENAIC_SDK_PREFIX)|g' -e 's|@VERSION@|$(OPENAIC_VERSION)|g' -e 's|@LIBSUBDIR@|$(OPENAIC_LIBSUBDIR)|g' packaging/openaic.pc.in > $(OPENAIC_SDK_PCDIR)/openaic.pc
+	@sed -e 's|@PREFIX@|$(OPENAIC_SDK_PREFIX)|g' -e 's|@VERSION@|$(OPENAIC_VERSION)|g' -e 's|@LIBSUBDIR@|$(OPENAIC_LIBSUBDIR)|g' -e 's|@RPATH_LIBS@|$(OPENAIC_PC_RPATH)|g' packaging/openaic.pc.in > $(OPENAIC_SDK_PCDIR)/openaic.pc
 	@mkdir -p $(OPENAIC_SDK_LIBDIR)/cmake/openaic
-	@sed -e 's|@VERSION@|$(OPENAIC_VERSION)|g' -e 's|@LIBSUBDIR@|$(OPENAIC_LIBSUBDIR)|g' packaging/openaicConfig.cmake.in > $(OPENAIC_SDK_LIBDIR)/cmake/openaic/openaicConfig.cmake
+	@sed -e 's|@VERSION@|$(OPENAIC_VERSION)|g' -e 's|@LIBSUBDIR@|$(OPENAIC_LIBSUBDIR)|g' -e 's|@SDK_LIB_SUFFIX@|$(SDK_SHLIB_EXT)|g' -e 's|@OPENSSL_LIB_SUFFIX@|$(OPENSSL_SHLIB_EXT)|g' packaging/openaicConfig.cmake.in > $(OPENAIC_SDK_LIBDIR)/cmake/openaic/openaicConfig.cmake
 	@printf 'set(PACKAGE_VERSION "%s")\nset(PACKAGE_VERSION_COMPATIBLE TRUE)\n' "$(OPENAIC_VERSION)" > $(OPENAIC_SDK_LIBDIR)/cmake/openaic/openaicConfigVersion.cmake
 	@echo ">> SDK installed to $(DESTDIR)$(OPENAIC_SDK_PREFIX)"
 

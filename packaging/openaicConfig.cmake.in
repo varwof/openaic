@@ -9,19 +9,29 @@ foreach(_lib openaic openaic-clc openaic-cjson)
   if(NOT TARGET openaic::${_lib})
     add_library(openaic::${_lib} SHARED IMPORTED)
     set_target_properties(openaic::${_lib} PROPERTIES
-      IMPORTED_LOCATION "${OPENAIC_LIB_DIR}/lib${_lib}.so.0"
+      IMPORTED_LOCATION "${OPENAIC_LIB_DIR}/lib${_lib}.@SDK_LIB_SUFFIX@"
       INTERFACE_INCLUDE_DIRECTORIES "${OPENAIC_INCLUDE_DIRS}"
       INTERFACE_COMPILE_DEFINITIONS "AICK_HAVE_OPENSSL")
+    if(APPLE)
+      set_target_properties(openaic::${_lib} PROPERTIES
+        INTERFACE_LINK_OPTIONS "-Wl,-rpath,${OPENAIC_LIB_DIR}")
+    endif()
   endif()
 endforeach()
 
 if(NOT TARGET openaic::crypto)
   add_library(openaic::crypto SHARED IMPORTED)
-  set_target_properties(openaic::crypto PROPERTIES IMPORTED_LOCATION "${OPENAIC_LIB_DIR}/libcrypto-aic.so.3")
+  set_target_properties(openaic::crypto PROPERTIES IMPORTED_LOCATION "${OPENAIC_LIB_DIR}/libcrypto-aic.@OPENSSL_LIB_SUFFIX@")
+  if(APPLE)
+    set_target_properties(openaic::crypto PROPERTIES INTERFACE_LINK_OPTIONS "-Wl,-rpath,${OPENAIC_LIB_DIR}")
+  endif()
 endif()
 if(NOT TARGET openaic::ssl)
   add_library(openaic::ssl SHARED IMPORTED)
-  set_target_properties(openaic::ssl PROPERTIES IMPORTED_LOCATION "${OPENAIC_LIB_DIR}/libssl-aic.so.3")
+  set_target_properties(openaic::ssl PROPERTIES IMPORTED_LOCATION "${OPENAIC_LIB_DIR}/libssl-aic.@OPENSSL_LIB_SUFFIX@")
+  if(APPLE)
+    set_target_properties(openaic::ssl PROPERTIES INTERFACE_LINK_OPTIONS "-Wl,-rpath,${OPENAIC_LIB_DIR}")
+  endif()
 endif()
 
 set(OPENAIC_LIBRARIES openaic::openaic openaic::openaic-clc openaic::openaic-cjson openaic::ssl openaic::crypto)

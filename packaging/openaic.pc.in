@@ -8,5 +8,5 @@ Description: AIC + CLC C SDK on patched OpenSSL 3.5.10
 Version: @VERSION@
 Requires:
 Cflags: -I${includedir} -I${includedir}/openaic -DAICK_HAVE_OPENSSL
-Libs: -L${libdir} -lopenaic -lopenaic-clc -lopenaic-cjson -lssl-aic -lcrypto-aic
+Libs: -L${libdir} @RPATH_LIBS@ -lopenaic -lopenaic-clc -lopenaic-cjson -lssl-aic -lcrypto-aic
 Libs.private: -lm
