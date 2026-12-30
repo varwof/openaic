@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 /*
  * SPDX-FileCopyrightText: 2026 Jijie Wei (varwof)
  * SPDX-License-Identifier: Apache-2.0
@@ -20,6 +21,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include <openssl/bio.h>
 #include <openssl/err.h>
@@ -54,6 +56,19 @@ static AIC *extract_aic(X509 *cert, int *crit)
     return X509_get_ext_d2i(cert, NID_AIC, crit, NULL);
 }
 
+static int64_t cert_validity_mid(const X509 *cert)
+{
+    struct tm nb, na;
+    time_t a, b;
+    if (cert == NULL
+        || !ASN1_TIME_to_tm(X509_get0_notBefore(cert), &nb)
+        || !ASN1_TIME_to_tm(X509_get0_notAfter(cert), &na))
+        return 0;
+    a = timegm(&nb);
+    b = timegm(&na);
+    return (int64_t)a + ((int64_t)b - (int64_t)a) / 2;
+}
+
 static void check_pqc_case(const char *vd, const char *label, X509 *user)
 {
     char path[1024];
@@ -77,6 +92,8 @@ static void check_pqc_case(const char *vd, const char *label, X509 *user)
     CHECK(st != NULL && sk_X509_push(st, user), "pqc untrusted stack");
     memset(&opts, 0, sizeof(opts));
     opts.flags = AIC_VERIFY_CHECK_SPKI | AIC_VERIFY_VERIFY_DA;
+    if (user != NULL && X509_cmp_current_time(X509_get0_notAfter(user)) < 0)
+        opts.check_time = cert_validity_mid(user);
 
     snprintf(msg, sizeof(msg), "%s good verifies", label);
     rc = AIC_verify_cert(good, st, &opts);

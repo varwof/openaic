@@ -1398,8 +1398,10 @@ static int aic_verify_cert_core(X509 *cert, STACK_OF(X509) *untrusted,
                                 const AIC_VERIFY_OPTS *opts,
                                 int *x509_err);
 
-static time_t aic_verify_time(X509_STORE_CTX *ctx)
+static time_t aic_verify_time(X509_STORE_CTX *ctx, const AIC_VERIFY_OPTS *opts)
 {
+    if (opts != NULL && opts->check_time != 0)
+        return (time_t)opts->check_time;
     if (ctx != NULL) {
         X509_VERIFY_PARAM *param = X509_STORE_CTX_get0_param(ctx);
         if (param != NULL
@@ -1608,7 +1610,7 @@ static int aic_verify_cert_core(X509 *cert, STACK_OF(X509) *untrusted,
      * lookup rather than the verified chain; still enforce its validity
      * window. Chain/revocation trust remains the callback's responsibility. */
     if (userCert != NULL) {
-        time_t now = aic_verify_time(ctx);
+        time_t now = aic_verify_time(ctx, opts);
         const ASN1_TIME *nb = X509_get0_notBefore(userCert);
         const ASN1_TIME *na = X509_get0_notAfter(userCert);
         if (nb != NULL && X509_cmp_time(nb, &now) > 0) {
@@ -1699,6 +1701,7 @@ int AIC_verify_chain_ctx(X509_STORE_CTX *ctx, X509 *cert, int critical,
 
     opts.flags = flags;
     opts.replay = NULL;
+    opts.check_time = 0;
     untrusted = ctx != NULL ? X509_STORE_CTX_get0_untrusted(ctx) : NULL;
     rc = aic_verify_cert_core(cert, untrusted, ctx, &opts, &verr);
     if (rc == 1)

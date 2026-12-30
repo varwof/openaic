@@ -119,6 +119,8 @@ X509_VERIFY_PARAM_set_aic_flags(X509_STORE_CTX_get0_param(ctx),
 
 /* Method B: direct call (independent of X509_STORE_CTX) */
 AIC_VERIFY_OPTS opts = { .flags = AIC_VERIFY_DEFAULT };
+/* .check_time = 0 uses current time; set Unix seconds for deterministic
+ * verification (also used for principal validity windows). */
 int rc = AIC_verify_cert(agent_cert, untrusted, &opts);
 ```
 
