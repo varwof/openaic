@@ -25,6 +25,12 @@ $env:PATH = "$VC\bin\amd64;$VC\bin;$WindowsKits\bin\x64;$env:PATH"
 $env:VSLANG = '1033'
 
 New-Item -ItemType Directory -Force $OutDir | Out-Null
+foreach ($dllName in @('libcrypto-3-x64-aic.dll', 'libssl-3-x64-aic.dll')) {
+    $dllPath = Join-Path $OpenSSLDir $dllName
+    if (Test-Path $dllPath) {
+        Copy-Item $dllPath (Join-Path $OutDir $dllName) -Force
+    }
+}
 $common = @(
     '/nologo', '/TC', '/O2', '/MT', '/W3', '/wd4996', '/wd4267',
     '/D_CRT_SECURE_NO_WARNINGS', '/D_CRT_NONSTDC_NO_WARNINGS',
@@ -47,11 +53,16 @@ $tests = [ordered]@{
     'replay_store_test' = @("$Root\test\replay_store_test.c", "$Root\src\aick_replay_file.c")
 }
 Set-Location $Root
+$extraSources = @()
+if (Test-Path (Join-Path $OpenSSLDir 'libcrypto-3-x64-aic.dll')) {
+    $applink = Join-Path $OpenSSLDir 'ms\applink.c'
+    if (Test-Path $applink) { $extraSources += $applink }
+}
 $failed = $false
 foreach ($name in $tests.Keys) {
     $exe = Join-Path $OutDir "$name.exe"
     $log = Join-Path $OutDir "$name.build.log"
-    $argsList = $common + @("/Fe:$exe") + $tests[$name] + @('/link') + $libs
+    $argsList = $common + @("/Fe:$exe") + $tests[$name] + $extraSources + @('/link') + $libs
     & cl @argsList *> $log
     if ($LASTEXITCODE -ne 0) {
         Write-Host "BUILD_FAIL $name"

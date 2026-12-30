@@ -51,6 +51,35 @@ wsock32.lib gdi32.lib ole32.lib bcrypt.lib user32.lib`, and works around
 VS2013's missing C99 `snprintf`/`strdup` with `/Dsnprintf=_snprintf
 /Dstrdup=_strdup` (tests only; newer MSVC does not need these defines).
 
+## MSVC DLL build (preview)
+
+Configure OpenSSL with `shared` instead of `no-shared`:
+
+```bat
+perl Configure VC-WIN64A shared no-asm enable-unit-test
+nmake /nologo build_libs
+```
+
+Outputs: `libcrypto-3-x64-aic.dll`, `libssl-3-x64-aic.dll`, import libraries
+`libcrypto-aic.lib`/`libssl-aic.lib`, static libraries
+`libcrypto-aic_static.lib`/`libssl-aic_static.lib`.
+
+Build the SDK DLLs (`openaic-cjson.dll`, `openaic.dll`, `openaic-clc.dll`) and
+a DLL consumer smoke test:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass -Force
+.\ci\win-msvc-build-dlls.ps1 -Root C:\work\openaic-msvc-dll `
+    -OpenSSLDir C:\work\openaic-openssl-dll
+```
+
+The script generates `.def` files from `abi/*-symbols.txt`, copies the
+`libcrypto-3-x64-aic.dll`/`libssl-3-x64-aic.dll` runtime DLLs next to the
+consumer, and verifies `AIC extension required but missing` + `CLC-1.20` output.
+Applications linking the OpenSSL DLLs must include `ms/applink.c` (OpenSSL's
+`OPENSSL_Applink` requirement for stdio FILE* crossing the DLL boundary); the
+MSVC test script adds it automatically for shared builds.
+
 ## Verified on Windows Server 2022 (winpe-test, VC2013)
 
 All seven static test binaries built and passed on the Windows host:
@@ -63,12 +92,17 @@ All seven static test binaries built and passed on the Windows host:
 - `principal_store_test` (principal chain/CRL/OCSP lookup)
 - `replay_store_test` (file-backed replay store incl. TTL, Windows path)
 
+Both the static `no-shared` build and the shared DLL build
+(`libcrypto-3-x64-aic.dll`/`libssl-3-x64-aic.dll`) pass the same seven test
+suites; `win-msvc-build-dlls.ps1` also builds and runs the SDK DLL consumer
+(`openaic-cjson.dll` + `openaic.dll` + `openaic-clc.dll`).
+
 The same suites also passed with the MinGW-w64 cross-build on Windows Server
 2022 (ws2022).
 
 ## Not yet supported on Windows
 
-- Shared libraries (DLLs), import libs, MSVC packaging/pdb signing;
+- MSVC installer/pdb signing and MSVC CI runner (preview DLL build is verified);
 - `aick_nonce_file` has no Windows multi-process file lock yet (single-process only);
 - Windows-native socket/TLS interop test and CI runners;
 - Builds with newer MSVC toolsets (expected to be easier; untested here).

@@ -78,12 +78,16 @@ Build-Dll 'openaic-clc' $clcSources "$Root\abi\libopenaic-clc-symbols.txt" `
 
 $consumerLog = Join-Path $OutDir 'sdk_dll_consumer.build.log'
 $consumerExe = Join-Path $OutDir 'sdk_dll_consumer.exe'
-& cl @common @("/Fe:$consumerExe") "$Root\test\sdk_dll_consumer.c" /link `
-    "/LIBPATH:$OutDir" $openaicLib (Join-Path $OutDir 'openaic-clc.lib') `
-    $cjsonLib + $osslLibs + $wsLibs *> $consumerLog
+$consumerArgs = $common + @("/Fe:$consumerExe", "$Root\test\sdk_dll_consumer.c",
+    '/link', "/LIBPATH:$OutDir", $openaicLib,
+    (Join-Path $OutDir 'openaic-clc.lib'), $cjsonLib) + $osslLibs + $wsLibs
+& cl @consumerArgs *> $consumerLog
 if ($LASTEXITCODE -ne 0) {
     Get-Content $consumerLog -Tail 25
     throw "consumer build failed"
+}
+foreach ($dllName in @('libcrypto-3-x64-aic.dll', 'libssl-3-x64-aic.dll')) {
+    Copy-Item (Join-Path $OpenSSLDir $dllName) (Join-Path $OutDir $dllName) -Force
 }
 Push-Location $OutDir
 & $consumerExe > sdk_dll_consumer.out

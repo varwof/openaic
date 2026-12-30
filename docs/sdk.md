@@ -84,8 +84,12 @@ the C test binaries with mingw-w64 (`x86_64-w64-mingw32-gcc`); the AIC
 extension/chain/TLS/PQC-TLS/lifecycle/principal suites have been run
 successfully on Windows Server 2022. A native MSVC 2013 x64 static build of
 patched OpenSSL + tests is also verified (`docs/windows.md`,
-`ci/win-msvc-build-tests.ps1`). DLL packaging and Windows multi-process locking for `aick_nonce_file` are
-not yet supported; `aick_replay_file` works on Windows (Win32 CRT path).
+`ci/win-msvc-build-tests.ps1`). VC2013 DLL builds
+(`libcrypto-3-x64-aic.dll`/`libssl-3-x64-aic.dll` + `openaic-cjson.dll`/
+`openaic.dll`/`openaic-clc.dll`) and the DLL consumer smoke are also verified
+(`ci/win-msvc-build-dlls.ps1`). Windows installer/pdb signing and Windows
+multi-process locking for `aick_nonce_file` are not yet supported;
+`aick_replay_file` works on Windows (Win32 CRT path).
 
 ## Deployment and release notes (preview)
 
