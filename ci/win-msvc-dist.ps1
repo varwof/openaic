@@ -83,10 +83,10 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 $incSsl = Join-Path $stage 'include\openssl'
 $incOai = Join-Path $stage 'include\openaic'
 $libDir = Join-Path $stage 'lib'
-$binDir = Join-Path $stage 'bin'
+$stageBin = Join-Path $stage 'bin'
 $docDir = Join-Path $stage 'share\doc\openaic'
 $docZh = Join-Path $docDir 'docs\zh-CN'
-foreach ($d in @($incSsl, $incOai, $libDir, $binDir, $docDir, $docZh)) {
+foreach ($d in @($incSsl, $incOai, $libDir, $stageBin, $docDir, $docZh)) {
     New-Item -ItemType Directory -Force $d | Out-Null
 }
 
@@ -111,13 +111,13 @@ foreach ($lib in @('libcrypto-aic.lib', 'libssl-aic.lib',
     $p = Join-Path $OpenSSLDir $lib
     if (Test-Path $p) { Copy-Item $p $libDir -Force }
 }
-Get-ChildItem $BinDir -Filter 'openaic*.dll' -File | Copy-Item -Destination $binDir -Force
+Get-ChildItem $BinDir -Filter 'openaic*.dll' -File | Copy-Item -Destination $stageBin -Force
 foreach ($dll in @('libcrypto-3-x64-aic.dll', 'libssl-3-x64-aic.dll')) {
     $p = Join-Path $OpenSSLDir $dll
     if (-not (Test-Path $p)) { throw "missing OpenSSL DLL: $p" }
-    Copy-Item $p $binDir -Force
+    Copy-Item $p $stageBin -Force
 }
-Copy-Item $toolExe $binDir -Force
+Copy-Item $toolExe $stageBin -Force
 
 # Docs + SBOM
 foreach ($f in @('README.md', 'README.zh-CN.md', 'LICENSE')) {
