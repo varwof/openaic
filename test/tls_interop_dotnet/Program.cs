@@ -12,6 +12,18 @@ using System.Security.Cryptography.X509Certificates;
 
 internal static class Program
 {
+    private static X509Certificate2 LoadPemWithKey(string certPath, string keyPath)
+    {
+        X509Certificate2 cert = X509Certificate2.CreateFromPemFile(certPath, keyPath);
+        // SChannel on Windows cannot use the ephemeral key created from PEM;
+        // reimport as PKCS#12 so SslStream has a usable persisted key handle.
+        if (OperatingSystem.IsWindows())
+        {
+            return new X509Certificate2(cert.Export(X509ContentType.Pkcs12));
+        }
+        return cert;
+    }
+
     private static async Task<int> Main(string[] args)
     {
         if (args.Length < 3)
@@ -27,7 +39,7 @@ internal static class Program
         SslProtocols protocols = useTls12 ? SslProtocols.Tls12 : SslProtocols.Tls13;
         if (mode == "server")
         {
-            var cert = X509Certificate2.CreateFromPemFile(args[1], args[2]);
+            var cert = LoadPemWithKey(args[1], args[2]);
             var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
             int port = ((IPEndPoint)listener.LocalEndpoint).Port;
@@ -56,7 +68,7 @@ internal static class Program
             }
             string host = args[1];
             int port = int.Parse(args[2]);
-            var clientCert = X509Certificate2.CreateFromPemFile(args[3], args[4]);
+            var clientCert = LoadPemWithKey(args[3], args[4]);
             var ca = X509Certificate2.CreateFromPem(File.ReadAllText(args[5]));
             using var tcp = new TcpClient();
             await tcp.ConnectAsync(IPAddress.Loopback, port);
