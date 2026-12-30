@@ -98,6 +98,34 @@ index c4dbce8..ff95de7 100644
                                      $_[0]->shlibextimport());
  }
  
+diff --git a/Configurations/unix-Makefile.tmpl b/Configurations/unix-Makefile.tmpl
+index 5bf397e..d8acf20 100644
+--- a/Configurations/unix-Makefile.tmpl
++++ b/Configurations/unix-Makefile.tmpl
+@@ -1801,6 +1801,7 @@ EOF
+               my $d = "-L" . dirname($_);
+               my $l = basename($_);
+               $l =~ s/^lib//;
++              $l .= platform->shlibvariant() if $l =~ /^(ssl|crypto)$/;
+               $l = "-l" . $l;
+               push @linklibs, $l;
+               push @linkdirs, $d unless grep { $d eq $_ } @linkdirs;
+@@ -1938,6 +1939,7 @@ EOF
+               my $d = "-L" . dirname($_);
+               my $l = basename($_);
+               $l =~ s/^lib//;
++              $l .= platform->shlibvariant() if $l =~ /^(ssl|crypto)$/;
+               $l = "-l" . $l;
+               push @linklibs, $l;
+               push @linkdirs, $d unless grep { $d eq $_ } @linkdirs;
+@@ -2003,6 +2005,7 @@ EOF
+               my $d = "-L" . dirname($_);
+               my $l = basename($_);
+               $l =~ s/^lib//;
++              $l .= platform->shlibvariant() if $l =~ /^(ssl|crypto)$/;
+               $l = "-l" . $l;
+               push @linklibs, $l;
+               push @linkdirs, $d unless grep { $d eq $_ } @linkdirs;
 diff --git a/crypto/objects/obj_dat.h b/crypto/objects/obj_dat.h
 index cb84e77..4d687e4 100644
 --- a/crypto/objects/obj_dat.h
