@@ -22,6 +22,7 @@ the **OpenSSL 3.5.10 release tarball** source tree it makes these changes:
 | `crypto/x509/v3_purp.c` | recognizes Composite ML-DSA issuer SPKI / subject signature algorithm matching |
 | `crypto/x509/build.info` | adds `v3_aic.c aic_verify.c` |
 | `Configurations/platform/{Unix,Windows,mingw}.pm` | appends the `-aic` shlib variant to shared/static/import library names, SONAMEs and symlinks (e.g. `libcrypto-aic.so.3`, `libcrypto-aic.a`, `libcrypto-aic.lib`, `libcrypto-3-x64-aic.dll`) so patched OpenSSL cannot be confused with system `libcrypto`/`libssl` |
+| `Configurations/shared-info.pl` | uses `@rpath` as the macOS `install_name` base for `libcrypto-aic`/`libssl-aic` dylibs, keeping SDK and build-tree binaries relocatable |
 | `util/libcrypto.num` | exports 55 AIC symbols (ordinals 6055–6109) |
 
 ## Why a patch and not a provider
