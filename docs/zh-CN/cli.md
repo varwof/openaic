@@ -14,7 +14,7 @@ AIC 扩展的解析打印与验证。
 make build            # 先构建补丁后 OpenSSL
 cc -o openaic-tool cmd/openaic-tool/main.c lib/openaic.c lib/cjson/cJSON.c \
     -Ilib -Ilib/cjson -Isrc -Ipatch-dir/include \
-    -Lpatch-dir -Wl,-rpath,$(PWD)/patch-dir -lcrypto -lssl -O2
+    -Lpatch-dir -Wl,-rpath,$(PWD)/patch-dir -lcrypto-aic -lssl-aic -O2
 ```
 
 ## 通用

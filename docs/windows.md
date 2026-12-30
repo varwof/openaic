@@ -21,6 +21,13 @@ Prerequisites on the Windows host:
 - the OpenSSL 3.5.10 tarball extracted and `patch/openssl-3.5.10-aic.patch`
   applied.
 
+Build output names carry the `-aic` suffix by default:
+`libcrypto-3-x64-aic.dll`/`libssl-3-x64-aic.dll`, import libraries
+`libcrypto-aic.lib`/`libssl-aic.lib`, and static libraries
+`libcrypto-aic_static.lib`/`libssl-aic_static.lib` (the SDK test script links
+`libcrypto-aic.lib`/`libssl-aic.lib` in shared mode and the static names in
+`no-shared` mode as appropriate).
+
 ```bat
 set PATH=C:\Tools\VS2013\bin\amd64;C:\Tools\VS2013\bin;C:\Tools\VS2013\WindowsKits\8.1\bin\x64;C:\Tools\msys64\mingw64\bin;%PATH%
 set INCLUDE=C:\Tools\VS2013\include;C:\Tools\VS2013\WindowsKits\8.1\Include\um;C:\Tools\VS2013\WindowsKits\8.1\Include\shared;C:\Tools\VS2013\WindowsKits\8.1\Include\winrt
@@ -39,7 +46,7 @@ Set-ExecutionPolicy -Scope Process Bypass -Force
 ```
 
 The script forces `/MT`, links
-`libcrypto.lib libssl.lib ws2_32.lib crypt32.lib userenv.lib advapi32.lib
+`libcrypto-aic.lib libssl-aic.lib ws2_32.lib crypt32.lib userenv.lib advapi32.lib
 wsock32.lib gdi32.lib ole32.lib bcrypt.lib user32.lib`, and works around
 VS2013's missing C99 `snprintf`/`strdup` with `/Dsnprintf=_snprintf
 /Dstrdup=_strdup` (tests only; newer MSVC does not need these defines).

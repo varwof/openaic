@@ -37,8 +37,8 @@ check_list() {
     fi
 }
 
-check_list "$PATCH_DIR/libcrypto.so.3" '^AIC_' abi/libcrypto-aic-symbols.txt 1
-check_list "$PATCH_DIR/libssl.so.3" 'aic' abi/libssl-aic-symbols.txt 1
+check_list "$PATCH_DIR/libcrypto-aic.so.3" '^AIC_' abi/libcrypto-aic-symbols.txt 1
+check_list "$PATCH_DIR/libssl-aic.so.3" 'aic' abi/libssl-aic-symbols.txt 1
 check_list "$SDK_DIR/libopenaic.so.0" '.' abi/libopenaic-symbols.txt 0
 check_list "$SDK_DIR/libopenaic-clc.so.0" '.' abi/libopenaic-clc-symbols.txt 0
 

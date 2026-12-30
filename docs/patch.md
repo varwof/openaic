@@ -21,6 +21,7 @@ the **OpenSSL 3.5.10 release tarball** source tree it makes these changes:
 | `crypto/x509/x509_vfy.c` | routes chain signature verification through `AIC_verify_x509_cert_signature`; skips composite SPKIs in EC-parameter/key-level checks |
 | `crypto/x509/v3_purp.c` | recognizes Composite ML-DSA issuer SPKI / subject signature algorithm matching |
 | `crypto/x509/build.info` | adds `v3_aic.c aic_verify.c` |
+| `Configurations/platform/{Unix,Windows,mingw}.pm` | appends the `-aic` shlib variant to shared/static/import library names, SONAMEs and symlinks (e.g. `libcrypto-aic.so.3`, `libcrypto-aic.a`, `libcrypto-aic.lib`, `libcrypto-3-x64-aic.dll`) so patched OpenSSL cannot be confused with system `libcrypto`/`libssl` |
 | `util/libcrypto.num` | exports 55 AIC symbols (ordinals 6055–6109) |
 
 ## Why a patch and not a provider
@@ -33,6 +34,11 @@ the **OpenSSL 3.5.10 release tarball** source tree it makes these changes:
 
 ## Version strategy
 
+- Built libraries are named `libcrypto-aic` / `libssl-aic` (SONAME/filename,
+  import/static library and symlinks all carry `-aic`); consumers link with
+  `-lcrypto-aic -lssl-aic` and the patched OpenSSL installs alongside system
+  OpenSSL without file/SONAME collisions. Same-process mixing remains
+  unsupported regardless of the distinct names.
 - Only **3.5 LTS** is targeted (baseline 3.5.10, supported until 2030-04-08).
   The patch corresponds strictly to the tag; on an OpenSSL patch release,
   regenerate the `git diff` and rerun the full test suite.

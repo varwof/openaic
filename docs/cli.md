@@ -14,7 +14,7 @@ make build               # patched OpenSSL first
 cc -o openaic-tool cmd/openaic-tool/main.c lib/openaic.c lib/cjson/cJSON.c \
     src/aick_jwt.c src/aick_jwk.c src/aick_spiffe.c src/aick_nonce_file.c src/aick_digest.c \
     -Ilib -Ilib/cjson -Isrc -Iclc -DAICK_HAVE_OPENSSL -Ipatch-dir/include \
-    -Lpatch-dir -Wl,-rpath,$(PWD)/patch-dir -lcrypto -lssl -lm -O2
+    -Lpatch-dir -Wl,-rpath,$(PWD)/patch-dir -lcrypto-aic -lssl-aic -lm -O2
 ```
 
 ## General

@@ -1,3 +1,103 @@
+diff --git a/Configurations/platform/Unix.pm b/Configurations/platform/Unix.pm
+index 6746af8..4a20bc8 100644
+--- a/Configurations/platform/Unix.pm
++++ b/Configurations/platform/Unix.pm
+@@ -31,7 +31,10 @@ sub depext              { $target{obj_extension} || '.d' }
+ sub shlibextsimple      { (my $x = $target{shared_extension} || '.so')
+                               =~ s|\.\$\(SHLIB_VERSION_NUMBER\)||;
+                           $x; }
+-sub shlibvariant        { $target{shlib_variant} || "" }
++sub shlibvariant {
++    my $v = $target{shlib_variant} || "";
++    return $v =~ /-aic$/ ? $v : $v . "-aic";
++}
+ sub makedepcmd          { $disabled{makedepend} ? undef : $config{makedepcmd} }
+ 
+ # No conversion of assembler extension on Unix
+@@ -48,9 +51,8 @@ sub staticname {
+     return $in_libname
+         if $unified_info{attributes}->{libraries}->{$_[1]}->{noinst};
+ 
+-    # We currently return the same name anyway...  but we might choose to
+-    # append '_static' or '_a' some time in the future.
+-    return platform::BASE->staticname($_[1]);
++    return platform::BASE::__concat(platform::BASE->staticname($_[1]),
++                                    $_[0]->shlibvariant());
+ }
+ 
+ sub sharedname {
+@@ -59,7 +61,9 @@ sub sharedname {
+ }
+ 
+ sub sharedname_simple {
+-    return platform::BASE::__isshared($_[1]) ? $_[1] : undef;
++    return platform::BASE::__isshared($_[1])
++        ? platform::BASE::__concat($_[1], $_[0]->shlibvariant())
++        : undef;
+ }
+ 
+ sub sharedlib_simple {
+diff --git a/Configurations/platform/Windows.pm b/Configurations/platform/Windows.pm
+index 4ecd6d5..18e4796 100644
+--- a/Configurations/platform/Windows.pm
++++ b/Configurations/platform/Windows.pm
+@@ -24,7 +24,10 @@ sub asmext              { '.asm' }
+ # Other extra that aren't defined in platform::BASE
+ sub resext              { '.res' }
+ sub shlibextimport      { '.lib' }
+-sub shlibvariant        { $target{shlib_variant} || '' }
++sub shlibvariant {
++    my $v = $target{shlib_variant} || '';
++    return $v =~ /-aic$/ ? $v : $v . '-aic';
++}
+ 
+ sub staticname {
+     # Non-installed libraries are *always* static, and their names remain
+@@ -35,8 +38,9 @@ sub staticname {
+ 
+     # To make sure not to clash with an import library, we make the static
+     # variant of our installed libraries get '_static' added to their names.
+-    return platform::BASE->staticname($_[1])
+-        . ($disabled{shared} ? '' : '_static');
++    my $base = platform::BASE::__concat(platform::BASE->staticname($_[1]),
++                                        $_[0]->shlibvariant());
++    return $disabled{shared} ? $base : $base . '_static';
+ }
+ 
+ # To mark forward compatibility, we include the OpenSSL major release version
+@@ -53,7 +57,9 @@ sub sharedname {
+ }
+ 
+ sub sharedname_import {
+-    return platform::BASE::__isshared($_[1]) ? $_[1] : undef;
++    return platform::BASE::__isshared($_[1])
++        ? platform::BASE::__concat($_[1], $_[0]->shlibvariant())
++        : undef;
+ }
+ 
+ sub sharedlib_import {
+diff --git a/Configurations/platform/mingw.pm b/Configurations/platform/mingw.pm
+index c4dbce8..ff95de7 100644
+--- a/Configurations/platform/mingw.pm
++++ b/Configurations/platform/mingw.pm
+@@ -34,7 +34,8 @@ sub sharedname {
+                                     "-",
+                                     $_[0]->shlib_version_as_filename(),
+                                     ($config{target} eq "mingw64"
+-                                         ? "-x64" : ""));
++                                         ? "-x64" : ""),
++                                    $_[0]->shlibvariant());
+ }
+ 
+ # With Mingw and other DLL producers, there isn't any "simpler" shared
+@@ -45,6 +46,7 @@ sub sharedlib_simple {
+ 
+ sub sharedlib_import {
+     return platform::BASE::__concat(platform::BASE->sharedname($_[1]),
++                                    $_[0]->shlibvariant(),
+                                     $_[0]->shlibextimport());
+ }
+ 
 diff --git a/crypto/objects/obj_dat.h b/crypto/objects/obj_dat.h
 index cb84e77..4d687e4 100644
 --- a/crypto/objects/obj_dat.h

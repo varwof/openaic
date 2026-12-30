@@ -14,7 +14,7 @@ fi
 mkdir -p build
 cc -o build/tls_interop test/tls_interop.c \
     -I"$PATCH_DIR/include" -L"$PATCH_DIR" -Wl,-rpath,"$PWD/$PATCH_DIR" \
-    -lssl -lcrypto -Wall -Wextra -O2
+    -lssl-aic -lcrypto-aic -Wall -Wextra -O2
 (cd test/tls_interop && go build -o "$OLDPWD/build/tls_interop_go" .)
 
 wait_port() {

@@ -103,17 +103,17 @@ test-clc:
 
 # ── openaic-tool (public AIC + AIC-JWT CLI) ───────────────────────────────
 .PHONY: openaic-tool
-openaic-tool: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
+openaic-tool: $(PATCH_DIR)/libcrypto-aic.a $(PATCH_DIR)/libssl-aic.a
 	@mkdir -p build
 	@$(CC) -o build/openaic-tool cmd/openaic-tool/main.c lib/openaic.c \
 		lib/cjson/cJSON.c src/aick_jwt.c src/aick_jwk.c src/aick_spiffe.c \
 		src/aick_plugin.c src/aick_jwt_bridge.c src/aick_nonce_file.c src/aick_digest.c \
 		-Ilib -Ilib/cjson -Isrc -Iclc -DAICK_HAVE_OPENSSL \
 		-I$(PATCH_DIR)/include -L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
-		-lcrypto -lssl -lm -Wall -Wextra -O2
+		-lcrypto-aic -lssl-aic -lm -Wall -Wextra -O2
 	@echo ">> openaic-tool built at build/openaic-tool"
 
-$(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a: $(OPENSSL_TARBALL) $(PATCH_FILE)
+$(PATCH_DIR)/libcrypto-aic.a $(PATCH_DIR)/libssl-aic.a: $(OPENSSL_TARBALL) $(PATCH_FILE)
 	@rm -rf $(PATCH_DIR)
 	@mkdir -p $(PATCH_DIR)
 	@tar -xzf $(OPENSSL_TARBALL) -C $(PATCH_DIR) --strip-components=1
@@ -148,27 +148,27 @@ test-aic: build test-helper
 	@$(CC) -o build/aic_ext_test test/aic_ext_test.c lib/openaic.c lib/cjson/cJSON.c \
 		-Ilib -Ilib/cjson -Isrc -I$(PATCH_DIR)/include \
 		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
-		-lcrypto -lssl -Wall -Wextra -O2
+		-lcrypto-aic -lssl-aic -Wall -Wextra -O2
 	@./build/aic_ext_test test/vectors/out
 	@$(CC) -o build/aic_chain_test test/aic_chain_test.c lib/openaic.c lib/cjson/cJSON.c \
 		-Ilib -Ilib/cjson -Isrc -I$(PATCH_DIR)/include \
 		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
-		-lcrypto -lssl -Wall -Wextra -O2
+		-lcrypto-aic -lssl-aic -Wall -Wextra -O2
 	@./build/aic_chain_test test/vectors/out
 	@$(CC) -o build/replay_store_test test/replay_store_test.c src/aick_replay_file.c \
 		-Isrc -I$(PATCH_DIR)/include \
 		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
-		-lcrypto -lssl -Wall -Wextra -O2
+		-lcrypto-aic -lssl-aic -Wall -Wextra -O2
 	@./build/replay_store_test
 	@$(CC) -o build/aic_lifecycle_test test/aic_lifecycle_test.c \
 		-Isrc -I$(PATCH_DIR)/include \
 		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
-		-lcrypto -lssl -Wall -Wextra -O2
+		-lcrypto-aic -lssl-aic -Wall -Wextra -O2
 	@./build/aic_lifecycle_test test/vectors/out
 	@$(CC) -o build/principal_store_test test/principal_store_test.c src/aick_principal.c \
 		-Ilib -Ilib/cjson -Isrc -I$(PATCH_DIR)/include \
 		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
-		-lcrypto -lssl -Wall -Wextra -O2
+		-lcrypto-aic -lssl-aic -Wall -Wextra -O2
 	@./build/principal_store_test test/vectors/out
 	@echo ">> AIC extension tests OK"
 
@@ -182,29 +182,29 @@ gen-patch:
 	@echo "   verify: git apply --check $(CURDIR)/$(PATCH_FILE)  # against pristine v3.5.10"
 
 .PHONY: test-tls
-test-tls: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
+test-tls: $(PATCH_DIR)/libcrypto-aic.a $(PATCH_DIR)/libssl-aic.a
 	@mkdir -p build
 	@$(CC) -o build/aic_tls_test test/aic_tls_test.c 		-Isrc -I$(PATCH_DIR)/include \
 		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
-		-lssl -lcrypto -Wall -Wextra -O2
+		-lssl-aic -lcrypto-aic -Wall -Wextra -O2
 	@./build/aic_tls_test test/vectors/out
 	@$(CC) -o build/aic_pqc_tls_test test/aic_pqc_tls_test.c -Isrc -I$(PATCH_DIR)/include \
 		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
-		-lssl -lcrypto -Wall -Wextra -O2
+		-lssl-aic -lcrypto-aic -Wall -Wextra -O2
 	@./build/aic_pqc_tls_test test/vectors/out
 	@echo ">> AIC TLS tests OK"
 
 .PHONY: test-tls-interop
-test-tls-interop: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
+test-tls-interop: $(PATCH_DIR)/libcrypto-aic.a $(PATCH_DIR)/libssl-aic.a
 	@sh ci/tls-interop-smoke.sh
 
 .PHONY: test-cross
-test-cross: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
+test-cross: $(PATCH_DIR)/libcrypto-aic.a $(PATCH_DIR)/libssl-aic.a
 	@mkdir -p build
 	@$(CC) -o build/aic_cross_language_test test/aic_cross_language_test.c \
 		lib/cjson/cJSON.c -Ilib/cjson -Isrc -I$(PATCH_DIR)/include \
 		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
-		-lcrypto -lssl -Wall -Wextra -O2
+		-lcrypto-aic -lssl-aic -Wall -Wextra -O2
 	@./build/aic_cross_language_test test/cross_language
 	@$(CC) -o build/clc_cross_language test/clc_cross_language.c \
 		clc/clc.c clc/jcs.c lib/cjson/cJSON.c -Iclc -Ilib/cjson \
@@ -217,7 +217,7 @@ test-all: test-clc test-aic test-tls test-tls-interop test-verify-jwt test-cross
 	@echo ">> all public openaic tests OK"
 
 .PHONY: test-openssl
-test-openssl: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
+test-openssl: $(PATCH_DIR)/libcrypto-aic.a $(PATCH_DIR)/libssl-aic.a
 	@$(MAKE) -C $(PATCH_DIR) -j"$(shell nproc 2>/dev/null || echo 2)" test \
 		TESTS="test_x509 test_internal_x509 test_verify test_ssl test_sslapi test_ordinals" >/tmp/openaic-ossl-targeted.log 2>&1 || { \
 		echo ">> OpenSSL targeted test failure, tail:"; tail -40 /tmp/openaic-ossl-targeted.log; exit 1; }
@@ -244,7 +244,7 @@ test-fuzz:
 	@sh ci/fuzz-smoke.sh
 
 .PHONY: test-full
-test-full: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
+test-full: $(PATCH_DIR)/libcrypto-aic.a $(PATCH_DIR)/libssl-aic.a
 	@$(MAKE) -C $(PATCH_DIR) -j"$(shell nproc 2>/dev/null || echo 2)" test \
 		>/tmp/openaic-ossl-test.log 2>&1 || { \
 		echo ">> OpenSSL full test failure, tail:"; tail -40 /tmp/openaic-ossl-test.log; exit 1; }
@@ -269,7 +269,7 @@ OPENAIC_CFLAGS := -fPIC -Wall -Wextra -O2 -Ilib -Ilib/cjson -Isrc -Iclc -I$(PATC
 OPENAIC_LDFLAGS := -L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR))
 
 .PHONY: sdk-libs
-sdk-libs: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
+sdk-libs: $(PATCH_DIR)/libcrypto-aic.a $(PATCH_DIR)/libssl-aic.a
 	@mkdir -p build/sdk
 	@$(CC) $(OPENAIC_CFLAGS) -c lib/cjson/cJSON.c -o build/sdk/cJSON.o
 	@$(AR) rcs build/sdk/libopenaic-cjson.a build/sdk/cJSON.o
@@ -286,7 +286,7 @@ sdk-libs: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
 	@$(CC) $(OPENAIC_CFLAGS) -c src/aick_replay_file.c -o build/sdk/aick_replay_file.o
 	@$(CC) $(OPENAIC_CFLAGS) -c src/aick_principal.c -o build/sdk/aick_principal.o
 	@$(AR) rcs build/sdk/libopenaic.a build/sdk/openaic.o build/sdk/aick_jwt.o build/sdk/aick_jwk.o build/sdk/aick_spiffe.o build/sdk/aick_plugin.o build/sdk/aick_jwt_bridge.o build/sdk/aick_nonce_file.o build/sdk/aick_digest.o build/sdk/aick_replay_file.o build/sdk/aick_principal.o
-	@$(CC) -shared -fPIC -o build/sdk/libopenaic.so.0 build/sdk/openaic.o build/sdk/aick_jwt.o build/sdk/aick_jwk.o build/sdk/aick_spiffe.o build/sdk/aick_plugin.o build/sdk/aick_jwt_bridge.o build/sdk/aick_nonce_file.o build/sdk/aick_digest.o build/sdk/aick_replay_file.o build/sdk/aick_principal.o -Lbuild/sdk -lopenaic-cjson $(OPENAIC_LDFLAGS) -lcrypto -lssl -lm -Wl,-soname,libopenaic.so.0
+	@$(CC) -shared -fPIC -o build/sdk/libopenaic.so.0 build/sdk/openaic.o build/sdk/aick_jwt.o build/sdk/aick_jwk.o build/sdk/aick_spiffe.o build/sdk/aick_plugin.o build/sdk/aick_jwt_bridge.o build/sdk/aick_nonce_file.o build/sdk/aick_digest.o build/sdk/aick_replay_file.o build/sdk/aick_principal.o -Lbuild/sdk -lopenaic-cjson $(OPENAIC_LDFLAGS) -lcrypto-aic -lssl-aic -lm -Wl,-soname,libopenaic.so.0
 	@ln -sf libopenaic.so.0 build/sdk/libopenaic.so
 	@$(CC) $(OPENAIC_CFLAGS) -c clc/clc.c -o build/sdk/clc.o
 	@$(CC) $(OPENAIC_CFLAGS) -c clc/jcs.c -o build/sdk/jcs.o
@@ -298,7 +298,7 @@ sdk-libs: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
 	@$(CC) -shared -fPIC -o build/sdk/libopenaic-clc.so.0 build/sdk/clc.o build/sdk/jcs.o build/sdk/clc_profile_util.o build/sdk/clc_digest.o build/sdk/clc_time.o build/sdk/clc_action.o -Lbuild/sdk -lopenaic-cjson -lm -Wl,-soname,libopenaic-clc.so.0
 	@ln -sf libopenaic-clc.so.0 build/sdk/libopenaic-clc.so
 	@$(CC) -o build/openaic-tool cmd/openaic-tool/main.c build/sdk/libopenaic.a build/sdk/libopenaic-clc.a build/sdk/libopenaic-cjson.a \
-		$(OPENAIC_CFLAGS) $(OPENAIC_LDFLAGS) -lcrypto -lssl -lm -Wall -Wextra -O2
+		$(OPENAIC_CFLAGS) $(OPENAIC_LDFLAGS) -lcrypto-aic -lssl-aic -lm -Wall -Wextra -O2
 	@echo ">> SDK libraries built in build/sdk"
 
 .PHONY: install-sdk
@@ -317,10 +317,10 @@ install-sdk: sdk-libs
 	@echo ">> SDK installed to $(DESTDIR)$(OPENAIC_SDK_PREFIX)"
 
 .PHONY: examples
-examples: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
+examples: $(PATCH_DIR)/libcrypto-aic.a $(PATCH_DIR)/libssl-aic.a
 	@mkdir -p build
-	@$(CC) -o build/example-verify-cert examples/verify_cert.c -Isrc -I$(PATCH_DIR)/include -L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) -lcrypto -lssl -Wall -Wextra -O2
-	@$(CC) -o build/example-tls-aic examples/tls_aic.c -Isrc -I$(PATCH_DIR)/include -L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) -lssl -lcrypto -Wall -Wextra -O2
+	@$(CC) -o build/example-verify-cert examples/verify_cert.c -Isrc -I$(PATCH_DIR)/include -L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) -lcrypto-aic -lssl-aic -Wall -Wextra -O2
+	@$(CC) -o build/example-tls-aic examples/tls_aic.c -Isrc -I$(PATCH_DIR)/include -L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) -lssl-aic -lcrypto-aic -Wall -Wextra -O2
 	@echo ">> examples built in build/"
 
 DIST_DIR := build/dist
@@ -357,11 +357,11 @@ sign-dist: dist-sdk
 	@echo ">> wrote $(DIST_DIR)/$(DIST_NAME).tar.gz.asc"
 
 .PHONY: bench
-bench: $(PATCH_DIR)/libcrypto.a $(PATCH_DIR)/libssl.a
+bench: $(PATCH_DIR)/libcrypto-aic.a $(PATCH_DIR)/libssl-aic.a
 	@mkdir -p build
 	@$(CC) -o build/aic_bench test/aic_bench.c -Isrc -I$(PATCH_DIR)/include \
 		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
-		-lssl -lcrypto -Wall -Wextra -O2
+		-lssl-aic -lcrypto-aic -Wall -Wextra -O2
 	@./build/aic_bench test/vectors/out $(ITERS)
 
 .PHONY: check-dist
@@ -374,7 +374,7 @@ test-sdk:
 	@$(MAKE) install-sdk DESTDIR=/tmp/openaic-sdk-stage OPENAIC_LIBSUBDIR=$(OPENAIC_LIBSUBDIR) >/tmp/openaic-sdk-install.log 2>&1 || (tail -40 /tmp/openaic-sdk-install.log; exit 1)
 	@STAGE=/tmp/openaic-sdk-stage$(INSTALL_PREFIX); \
 	printf '%s\n' '#include <stdio.h>' '#include <openssl/aic.h>' '#include <openaic/openaic.h>' '#include <openaic/clc.h>' 'int main(void){printf("%s\n", X509_verify_cert_error_string(X509_V_ERR_AIC_MISSING)); printf("%s\n", CLC_REVISION_STRING); return 0;}' > /tmp/openaic-sdk-consumer.c; \
-	$(CC) -o /tmp/openaic-sdk-consumer /tmp/openaic-sdk-consumer.c -I"$$STAGE/include" -I"$$STAGE/include/openaic" -DAICK_HAVE_OPENSSL -L"$$STAGE/$(OPENAIC_LIBSUBDIR)" -lopenaic -lopenaic-clc -lopenaic-cjson -lssl -lcrypto -lm -Wl,-rpath,"$$STAGE/$(OPENAIC_LIBSUBDIR)"; \
+	$(CC) -o /tmp/openaic-sdk-consumer /tmp/openaic-sdk-consumer.c -I"$$STAGE/include" -I"$$STAGE/include/openaic" -DAICK_HAVE_OPENSSL -L"$$STAGE/$(OPENAIC_LIBSUBDIR)" -lopenaic -lopenaic-clc -lopenaic-cjson -lssl-aic -lcrypto-aic -lm -Wl,-rpath,"$$STAGE/$(OPENAIC_LIBSUBDIR)"; \
 	/tmp/openaic-sdk-consumer >/tmp/openaic-sdk-consumer.out; \
 	grep -q "AIC extension required but missing" /tmp/openaic-sdk-consumer.out; \
 	grep -q "CLC-1.20" /tmp/openaic-sdk-consumer.out

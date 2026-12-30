@@ -19,7 +19,7 @@ fi
 
 rm -rf "$ASAN_DIR/bin"
 mkdir -p "$ASAN_DIR/bin"
-if [ ! -f "$ASAN_OSSL/libcrypto.a" ] || [ "$TOPDIR/$PATCH_FILE" -nt "$ASAN_OSSL/libcrypto.a" ]; then
+if [ ! -f "$ASAN_OSSL/libcrypto-aic.a" ] || [ "$TOPDIR/$PATCH_FILE" -nt "$ASAN_OSSL/libcrypto-aic.a" ]; then
     rm -rf "$ASAN_OSSL"
     mkdir -p "$ASAN_OSSL"
     tar -xzf "$OPENSSL_TARBALL" -C "$ASAN_OSSL" --strip-components=1
@@ -40,7 +40,7 @@ fi
 CC="${CC:-cc}"
 SAN="-g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer"
 INC="-Ilib -Ilib/cjson -Isrc -I$ASAN_OSSL/include"
-LIB="-L$ASAN_OSSL -lssl -lcrypto -ldl -pthread -lm"
+LIB="-L$ASAN_OSSL -lssl-aic -lcrypto-aic -ldl -pthread -lm"
 export ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=1:halt_on_error=1}"
 export UBSAN_OPTIONS="${UBSAN_OPTIONS:-halt_on_error=1:print_stacktrace=1}"
 

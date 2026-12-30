@@ -3,7 +3,7 @@
 ## Layered design
 
 openaic deliberately separates "extension representation" from "JSON
-semantics" so that the libcrypto patch stays small and free of runtime
+semantics" so that the libcrypto-aic patch stays small and free of runtime
 dependencies:
 
 | Layer | Location | Responsibility | Dependencies |

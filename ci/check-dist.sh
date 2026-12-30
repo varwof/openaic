@@ -26,8 +26,8 @@ for f in \
     lib64/libopenaic.so.0 \
     lib64/libopenaic-clc.so.0 \
     lib64/libopenaic-cjson.so.0 \
-    lib64/libssl.so.3 \
-    lib64/libcrypto.so.3 \
+    lib64/libssl-aic.so.3 \
+    lib64/libcrypto-aic.so.3 \
     lib64/pkgconfig/openaic.pc \
     lib64/cmake/openaic/openaicConfig.cmake \
     bin/openaic-tool \
@@ -68,7 +68,7 @@ C
 cc -o "$CHECK/consumer" "$CHECK/consumer.c" \
     -I"$CHECK/include" -I"$CHECK/include/openaic" -DAICK_HAVE_OPENSSL \
     -L"$CHECK/lib64" -Wl,-rpath,"$CHECK/lib64" \
-    -lopenaic -lopenaic-clc -lopenaic-cjson -lssl -lcrypto -lm
+    -lopenaic -lopenaic-clc -lopenaic-cjson -lssl-aic -lcrypto-aic -lm
 "$CHECK/consumer" > "$CHECK/consumer.out"
 grep -q "AIC extension required but missing" "$CHECK/consumer.out"
 grep -q "CLC-1.20" "$CHECK/consumer.out"

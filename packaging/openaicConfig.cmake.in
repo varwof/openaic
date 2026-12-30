@@ -17,11 +17,11 @@ endforeach()
 
 if(NOT TARGET openaic::crypto)
   add_library(openaic::crypto SHARED IMPORTED)
-  set_target_properties(openaic::crypto PROPERTIES IMPORTED_LOCATION "${OPENAIC_LIB_DIR}/libcrypto.so.3")
+  set_target_properties(openaic::crypto PROPERTIES IMPORTED_LOCATION "${OPENAIC_LIB_DIR}/libcrypto-aic.so.3")
 endif()
 if(NOT TARGET openaic::ssl)
   add_library(openaic::ssl SHARED IMPORTED)
-  set_target_properties(openaic::ssl PROPERTIES IMPORTED_LOCATION "${OPENAIC_LIB_DIR}/libssl.so.3")
+  set_target_properties(openaic::ssl PROPERTIES IMPORTED_LOCATION "${OPENAIC_LIB_DIR}/libssl-aic.so.3")
 endif()
 
 set(OPENAIC_LIBRARIES openaic::openaic openaic::openaic-clc openaic::openaic-cjson openaic::ssl openaic::crypto)

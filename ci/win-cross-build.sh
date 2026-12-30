@@ -29,7 +29,7 @@ tar -xzf "$TOP/openssl-3.5.10.tar.gz" -C "$OSSL" --strip-components=1
 make -C "$OSSL" -j1 build_libs >/dev/null
 
 CFLAGS="-I$OSSL/include -Isrc -Ilib -Ilib/cjson -Wall -Wextra -O2 -static"
-LIBS="-L$OSSL -lssl -lcrypto -lws2_32 -lcrypt32 -lbcrypt -luserenv -lole32 -ladvapi32 -lgdi32 -lwsock32"
+LIBS="-L$OSSL -lssl-aic -lcrypto-aic -lws2_32 -lcrypt32 -lbcrypt -luserenv -lole32 -ladvapi32 -lgdi32 -lwsock32"
 
 $CC $CFLAGS -o "$BIN/aic_ext_test.exe" test/aic_ext_test.c \
     lib/openaic.c lib/cjson/cJSON.c $LIBS

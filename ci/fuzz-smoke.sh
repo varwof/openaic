@@ -5,7 +5,7 @@ set -eu
 cd "$(dirname "$0")/.."
 ASAN_OSSL="${ASAN_DIR:-$PWD/build/asan}/openssl"
 
-if [ ! -f "$ASAN_OSSL/libcrypto.a" ]; then
+if [ ! -f "$ASAN_OSSL/libcrypto-aic.a" ]; then
     echo "ERROR: sanitizer OpenSSL libs not found; run make test-asan first" >&2
     exit 1
 fi
@@ -26,7 +26,7 @@ build_and_run() {
     name="$1"; src="$2"; seed_file="$3"; seed_content="$4"
     clang -g -O1 -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer \
         -I"$ASAN_OSSL/include" -o "$FUZZ_DIR/$name" "$src" \
-        -L"$ASAN_OSSL" -lssl -lcrypto -ldl -pthread -lm
+        -L"$ASAN_OSSL" -lssl-aic -lcrypto-aic -ldl -pthread -lm
     mkdir -p "$FUZZ_DIR/corpus-$name"
     if [ -n "$seed_file" ] && [ -f "$seed_file" ]; then
         cp "$seed_file" "$FUZZ_DIR/corpus-$name/seed"

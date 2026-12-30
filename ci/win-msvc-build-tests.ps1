@@ -33,7 +33,7 @@ $common = @(
     "/I$OpenSSLDir\include", "/I$OpenSSLDir"
 )
 $libs = @(
-    "$OpenSSLDir\libcrypto.lib", "$OpenSSLDir\libssl.lib",
+    "$OpenSSLDir\libcrypto-aic.lib", "$OpenSSLDir\libssl-aic.lib",
     'ws2_32.lib', 'crypt32.lib', 'userenv.lib', 'advapi32.lib',
     'wsock32.lib', 'gdi32.lib', 'ole32.lib', 'bcrypt.lib', 'user32.lib'
 )
