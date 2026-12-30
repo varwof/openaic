@@ -45,7 +45,9 @@ static void mutex_unlock(aick_mutex_t *m) { (void)pthread_mutex_unlock(m); }
 static void mutex_destroy(aick_mutex_t *m) { (void)pthread_mutex_destroy(m); }
 #endif
 
-#define AICK_REDIS_POOL_SIZE 4
+#define AICK_REDIS_DEFAULT_POOL_SIZE 4
+#define AICK_REDIS_MAX_POOL_SIZE 64
+#define AICK_REDIS_DEFAULT_TIMEOUT_MS 5000
 
 typedef struct {
     AICK_SOCKET fd;
@@ -58,6 +60,7 @@ struct aick_replay_redis_st {
     char *key_prefix;
     char *password;
     uint32_t default_ttl_seconds;
+    uint32_t io_timeout_ms;
     int use_tls;
     int verify_peer;
     char *ca_file;
@@ -65,7 +68,8 @@ struct aick_replay_redis_st {
     char *client_key;
     SSL_CTX *ssl_ctx;
     aick_mutex_t lock;
-    redis_conn pool[AICK_REDIS_POOL_SIZE];
+    redis_conn *pool;
+    size_t pool_size;
     size_t npool;
 };
 
@@ -184,7 +188,8 @@ static int redis_send_command(redis_conn *c, const char *const *args,
     return rc;
 }
 
-static AICK_SOCKET connect_tcp(const char *host, const char *port)
+static AICK_SOCKET connect_tcp(const char *host, const char *port,
+                               uint32_t timeout_ms)
 {
     struct addrinfo hints, *res = NULL, *rp;
     AICK_SOCKET fd = AICK_INVALID_SOCKET;
@@ -200,17 +205,17 @@ static AICK_SOCKET connect_tcp(const char *host, const char *port)
             continue;
 #ifdef _WIN32
         {
-            DWORD timeout_ms = 5000;
+            DWORD tv_ms = (DWORD)timeout_ms;
             setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO,
-                       (const char *)&timeout_ms, sizeof(timeout_ms));
+                       (const char *)&tv_ms, sizeof(tv_ms));
             setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO,
-                       (const char *)&timeout_ms, sizeof(timeout_ms));
+                       (const char *)&tv_ms, sizeof(tv_ms));
         }
 #else
         {
             struct timeval tv;
-            tv.tv_sec = 5;
-            tv.tv_usec = 0;
+            tv.tv_sec = (time_t)(timeout_ms / 1000u);
+            tv.tv_usec = (suseconds_t)((timeout_ms % 1000u) * 1000u);
             setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
             setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
         }
@@ -276,15 +281,29 @@ AICK_REPLAY_REDIS_STORE *aick_replay_redis_new_ex(
         return NULL;
     if (opts->use_tls && (opts->client_cert != NULL) != (opts->client_key != NULL))
         return NULL;
-    s = calloc(1, sizeof(*s));
-    if (s == NULL)
-        return NULL;
-    for (i = 0; i < AICK_REDIS_POOL_SIZE; i++) {
-        s->pool[i].fd = AICK_INVALID_SOCKET;
-        s->pool[i].ssl = NULL;
+    {
+        uint32_t pool_size = opts->pool_size != 0 ? opts->pool_size
+                                                  : AICK_REDIS_DEFAULT_POOL_SIZE;
+        if (pool_size > AICK_REDIS_MAX_POOL_SIZE)
+            return NULL;
+        s = calloc(1, sizeof(*s));
+        if (s == NULL)
+            return NULL;
+        s->pool = calloc(pool_size, sizeof(*s->pool));
+        if (s->pool == NULL) {
+            free(s);
+            return NULL;
+        }
+        s->pool_size = pool_size;
+        for (i = 0; i < s->pool_size; i++) {
+            s->pool[i].fd = AICK_INVALID_SOCKET;
+            s->pool[i].ssl = NULL;
+        }
     }
     mutex_init(&s->lock);
     s->host = dup_string(opts->host);
+    s->io_timeout_ms = opts->io_timeout_ms != 0 ? opts->io_timeout_ms
+                                                : AICK_REDIS_DEFAULT_TIMEOUT_MS;
     s->port = dup_string(opts->port);
     s->key_prefix = dup_string(opts->key_prefix);
     s->default_ttl_seconds = opts->default_ttl_seconds;
@@ -334,6 +353,8 @@ void aick_replay_redis_free(AICK_REPLAY_REDIS_STORE *store)
     for (i = 0; i < store->npool; i++)
         conn_close(&store->pool[i]);
     store->npool = 0;
+    free(store->pool);
+    store->pool = NULL;
     if (store->ssl_ctx != NULL)
         SSL_CTX_free(store->ssl_ctx);
     mutex_destroy(&store->lock);
@@ -370,7 +391,7 @@ static void conn_release(AICK_REPLAY_REDIS_STORE *s, redis_conn c)
     if (c.fd == AICK_INVALID_SOCKET)
         return;
     mutex_lock(&s->lock);
-    if (s->npool < AICK_REDIS_POOL_SIZE) {
+    if (s->npool < s->pool_size) {
         s->pool[s->npool++] = c;
         stored = 1;
     }
@@ -386,7 +407,7 @@ static redis_conn conn_open(AICK_REPLAY_REDIS_STORE *s)
 
     c.fd = AICK_INVALID_SOCKET;
     c.ssl = NULL;
-    c.fd = connect_tcp(s->host, s->port);
+    c.fd = connect_tcp(s->host, s->port, s->io_timeout_ms);
     if (c.fd == AICK_INVALID_SOCKET)
         return c;
     if (s->use_tls) {

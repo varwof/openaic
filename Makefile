@@ -274,6 +274,10 @@ test-fuzz:
 test-redis:
 	@sh ci/redis-replay-smoke.sh
 
+.PHONY: test-sql
+test-sql:
+	@sh ci/sqlite-replay-smoke.sh
+
 .PHONY: test-full
 test-full: $(PATCH_DIR)/libcrypto-aic.a $(PATCH_DIR)/libssl-aic.a
 	@$(MAKE) -C $(PATCH_DIR) -j"$(NPROC)" test \

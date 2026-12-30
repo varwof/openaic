@@ -75,13 +75,20 @@ behaviour in `docs/verify.md` and the SDK notes in `docs/sdk.md`.
     `<openaic/aick_replay_redis.h>` implements a distributed Redis store using
     atomic `SET key 1 NX PX ttl_ms`; `+OK` means fresh, nil/connection/error
     means replay or store failure (fail closed). It supports optional Redis
-    `AUTH`, bounded per-store connection reuse (with one fresh-connection retry
-    on stale sockets) and, via `aick_replay_redis_new_ex()`, TLS/mTLS with
-    server certificate + hostname verification enabled by default.
-  - For SQL-backed stores, enforce uniqueness atomically, e.g. PostgreSQL
-    `INSERT INTO aic_replay_nonce(nonce, expires_at) VALUES ($1, now() +
-    make_interval(secs => $2)) ON CONFLICT (nonce) DO NOTHING RETURNING 1`
-    (0 rows means replay); delete expired rows opportunistically. MySQL can use
-    `INSERT IGNORE` with a unique `nonce` key plus expiry cleanup. All stores
-    must use TTL at least the DA validity/acceptance window and fail closed on
-    connection or transaction errors.
+    `AUTH`, configurable bounded per-store connection pool and socket
+    send/recv timeout (with one fresh-connection retry on stale sockets) and,
+    via `aick_replay_redis_new_ex()`, TLS/mTLS with server certificate +
+    hostname verification enabled by default.
+  - SQLite reference adapter: `examples/replay_store_sqlite.c` /
+    `examples/replay_store_sqlite.h` implements the callback with a
+    `UNIQUE(nonce)` primary key and atomic
+    `INSERT ... ON CONFLICT(nonce) DO UPDATE ... WHERE expires_at <= now`
+    upsert, busy timeout and opportunistic expiry cleanup; built/tested in CI
+    (`make test-sql`). It targets single-host or shared-local-filesystem use.
+  - For distributed SQL databases, enforce uniqueness atomically, e.g.
+    PostgreSQL `INSERT INTO aic_replay_nonce(nonce, expires_at) VALUES ($1,
+    now() + make_interval(secs => $2)) ON CONFLICT (nonce) DO NOTHING RETURNING
+    1` (0 rows means replay); delete expired rows opportunistically. MySQL can
+    use `INSERT IGNORE` with a unique `nonce` key plus expiry cleanup. All
+    stores must use TTL at least the DA validity/acceptance window and fail
+    closed on connection or transaction errors.

@@ -14,7 +14,20 @@
 #ifdef _WIN32
 # include <windows.h>
 #else
+# include <pthread.h>
 # include <unistd.h>
+typedef struct {
+    AICK_REPLAY_REDIS_STORE *store;
+    const unsigned char *nonce;
+    int rc;
+} redis_thread_arg;
+
+static void *redis_thread_worker(void *p)
+{
+    redis_thread_arg *a = p;
+    a->rc = aick_replay_redis_check(a->nonce, 32, 0, a->store);
+    return NULL;
+}
 #endif
 
 static int failures = 0;
@@ -42,6 +55,9 @@ int main(int argc, char **argv)
     opts.port = port;
     opts.key_prefix = prefix;
     opts.default_ttl_seconds = 5;
+    opts.pool_size = 2;
+    opts.io_timeout_ms = 2000;
+    opts.password = getenv("REDIS_PASSWORD");
     opts.use_tls = use_tls;
     opts.verify_peer = use_tls;
     opts.ca_file = ca_file;
@@ -106,6 +122,39 @@ int main(int argc, char **argv)
           "NULL nonce rejected");
     CHECK(aick_replay_redis_check(n1, 0, 0, s1) == 0,
           "empty nonce rejected");
+
+    if (opts.password != NULL && opts.password[0] != '\0') {
+        AICK_REPLAY_REDIS_OPTS bad_opts = opts;
+        AICK_REPLAY_REDIS_STORE *bad;
+        bad_opts.password = "wrong-password";
+        bad = aick_replay_redis_new_ex(&bad_opts);
+        CHECK(bad != NULL, "wrong-password store constructs");
+        CHECK(bad == NULL || aick_replay_redis_check(n1, sizeof(n1), 0, bad) == 0,
+              "wrong password fails closed");
+        aick_replay_redis_free(bad);
+    }
+
+#ifndef _WIN32
+    {
+        unsigned char race_nonce[32];
+        pthread_t threads[8];
+        redis_thread_arg args[8];
+        int winners = 0;
+        memset(race_nonce, 0x55, sizeof(race_nonce));
+        for (int i = 0; i < 8; i++) {
+            args[i].store = s1;
+            args[i].nonce = race_nonce;
+            args[i].rc = -1;
+            (void)pthread_create(&threads[i], NULL, redis_thread_worker, &args[i]);
+        }
+        for (int i = 0; i < 8; i++) {
+            (void)pthread_join(threads[i], NULL);
+            if (args[i].rc == 1)
+                winners++;
+        }
+        CHECK(winners == 1, "exactly one thread wins concurrent Redis add");
+    }
+#endif
 
     aick_replay_redis_free(s1);
     aick_replay_redis_free(s2);

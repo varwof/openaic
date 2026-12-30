@@ -103,6 +103,19 @@ jobs:
             -OpenSSLDir (Join-Path $root 'build\win-msvc\openssl') `
             -OutDir (Join-Path $root 'build\win-msvc\bin') -Run
 
+  sql-replay:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ensure SQLite development headers
+        run: |
+          if ! printf '#include <sqlite3.h>\n' | cc -x c -E - >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y libsqlite3-dev
+          fi
+      - name: Build and run SQLite replay store test
+        run: make test-sql
+
   redis-replay:
     runs-on: ubuntu-24.04
     services:
@@ -136,13 +149,14 @@ jobs:
           rm -f build/redis-tls.ready
           python3 test/redis_mock_server.py --port 16381 --tls \
             --cert build/redis-test.crt --key build/redis-test.key \
-            --ready-file build/redis-tls.ready &
+            --password s3cret --ready-file build/redis-tls.ready &
           mock_pid=$!
           for i in $(seq 1 50); do
             [ -f build/redis-tls.ready ] && break
             sleep 0.1
           done
-          ./build/replay_redis_test localhost 16381 tls build/redis-test.crt
+          REDIS_PASSWORD=s3cret ./build/replay_redis_test localhost 16381 \
+            tls build/redis-test.crt
           rc=$?
           kill "$mock_pid" 2>/dev/null || true
           exit "$rc"

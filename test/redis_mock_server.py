@@ -10,6 +10,7 @@ import time
 
 store = {}
 lock = threading.Lock()
+password = None
 
 
 def handle(conn):
@@ -31,7 +32,10 @@ def handle(conn):
             cmd = args[0].upper()
             now = time.time()
             if cmd == b"AUTH":
-                conn.sendall(b"+OK\r\n")
+                if password is None or args[1].decode(errors="replace") == password:
+                    conn.sendall(b"+OK\r\n")
+                else:
+                    conn.sendall(b"-WRONGPASS invalid username-password pair\r\n")
             elif cmd == b"SET":
                 key = args[1]
                 nx = any(a.upper() == b"NX" for a in args[3:])
@@ -62,7 +66,10 @@ def main():
     ap.add_argument("--cert")
     ap.add_argument("--key")
     ap.add_argument("--ready-file")
+    ap.add_argument("--password")
     args = ap.parse_args()
+    global password
+    password = args.password
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(("127.0.0.1", args.port))

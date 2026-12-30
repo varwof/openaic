@@ -27,6 +27,8 @@ typedef struct {
     const char *key_prefix;       /* required, e.g. "openaic:replay:" */
     const char *password;         /* optional Redis AUTH password */
     uint32_t default_ttl_seconds; /* required > 0; used when ttl arg is 0 */
+    uint32_t pool_size;           /* idle connection pool (0 = default 4, max 64) */
+    uint32_t io_timeout_ms;       /* socket send/recv timeout (0 = default 5000) */
     int use_tls;                  /* 0 = plain TCP, 1 = TLS */
     int verify_peer;              /* TLS only: verify server cert + hostname */
     const char *ca_file;          /* TLS only: optional CA PEM (NULL = system) */
