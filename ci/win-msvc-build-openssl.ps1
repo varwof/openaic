@@ -61,8 +61,15 @@ try {
         # Prevent git from finding a parent repository and silently skipping
         # patch paths outside the extracted OpenSSL tree.
         $env:GIT_CEILING_DIRECTORIES = Split-Path $source -Parent
-        & $gitCmd.Source apply $PatchFile
-        if ($LASTEXITCODE -ne 0) { throw 'git apply failed' }
+        # Normalize CRLF checkout of the patch file to LF for the pristine tree.
+        $normalized = Join-Path $env:TEMP 'openaic-aic-lf.patch'
+        $patchText = ([System.IO.File]::ReadAllText($PatchFile)) -replace "`r`n", "`n"
+        [System.IO.File]::WriteAllText($normalized, $patchText,
+            (New-Object System.Text.UTF8Encoding($false)))
+        & $gitCmd.Source apply --whitespace=nowarn $normalized
+        $applyRc = $LASTEXITCODE
+        Remove-Item $normalized -Force -ErrorAction SilentlyContinue
+        if ($applyRc -ne 0) { throw 'git apply failed' }
         if (-not (Test-Path (Join-Path $source 'include\openssl\aic.h'))) {
             throw 'AIC patch did not apply to the OpenSSL source tree'
         }
