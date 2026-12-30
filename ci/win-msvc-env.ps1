@@ -80,6 +80,7 @@ function Initialize-MsvcEnvironment {
 
     $sdkInc = @()
     $sdkLibs = @()
+    $sdkVersion = $null
     if (Test-Path (Join-Path $WindowsKits 'Include\um')) {
         foreach ($candidate in @(
             (Join-Path $WindowsKits 'Include\um'),
@@ -102,6 +103,7 @@ function Initialize-MsvcEnvironment {
             Where-Object { Test-Path (Join-Path $_.FullName 'um\windows.h') } |
             Sort-Object Name -Descending | Select-Object -First 1
         if (-not $ver) { throw "No usable SDK version under $WindowsKits\Include" }
+        $sdkVersion = $ver.Name
         $incBase = Join-Path $WindowsKits ("Include\$($ver.Name)")
         foreach ($sub in @('um', 'shared', 'winrt', 'ucrt')) {
             $p = Join-Path $incBase $sub
@@ -116,9 +118,20 @@ function Initialize-MsvcEnvironment {
         throw "Incomplete MSVC/SDK environment (VC=$VC, SDK=$WindowsKits)"
     }
 
+    $sdkBins = @()
+    foreach ($candidate in @(
+        (Join-Path $WindowsKits 'bin\x64'),
+        (Join-Path $WindowsKits 'bin')
+    )) {
+        if (Test-Path (Join-Path $candidate 'rc.exe')) { $sdkBins += $candidate }
+    }
+    if ($sdkVersion) {
+        $versionBin = Join-Path $WindowsKits "bin\$sdkVersion\x64"
+        if (Test-Path (Join-Path $versionBin 'rc.exe')) { $sdkBins = @($versionBin) + $sdkBins }
+    }
     $env:INCLUDE = (@($includes) + $sdkInc) -join ';'
     $env:LIB = (@($libs) + $sdkLibs) -join ';'
-    $env:PATH = "$bin;$(Join-Path $VC 'bin');$env:PATH"
+    $env:PATH = (@($bin) + @((Join-Path $VC 'bin')) + $sdkBins + @($env:PATH)) -join ';'
     $env:VSLANG = '1033'
     $legacy = Test-Path (Join-Path $VC 'crt\src\intel')
     return @{ VCDir = $VC; BinDir = $bin; WindowsKits = $WindowsKits; IsLegacy = $legacy }
