@@ -23,8 +23,11 @@ if [ ! -f "$V/aic-good.pem" ]; then
     (cd test/vectors && go mod tidy && go run . -out out/)
 fi
 
-# Build Java SDK main sources from the sibling checkout (no network needed:
-# BouncyCastle/Jackson jars are vendored in that repo).
+# Build Java SDK main sources from the sibling checkout. Its lib/ jars are
+# gitignored, so fetch them from Maven Central into the checkout when absent.
+if ! ls "$JAVA_SDK"/lib/bcprov-jdk18on-*.jar >/dev/null 2>&1; then
+    (cd "$JAVA_SDK" && bash scripts/fetch-deps.sh)
+fi
 rm -rf "$JAVA_SDK/target/classes" "$ROOT/build/sdk-interop-java"
 mkdir -p "$JAVA_SDK/target/classes" "$ROOT/build/sdk-interop-java"
 (
