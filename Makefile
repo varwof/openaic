@@ -330,20 +330,21 @@ DIST_NAME := openaic-$(OPENAIC_VERSION)
 dist-sdk: sdk-libs
 	@rm -rf $(DIST_DIR)/root $(DIST_DIR)/$(DIST_NAME).tar.gz
 	@mkdir -p $(DIST_DIR)
-	@$(MAKE) install-sdk DESTDIR=$(CURDIR)/$(DIST_DIR)/root OPENAIC_SDK_PREFIX=/usr/local OPENAIC_LIBSUBDIR=$(OPENAIC_LIBSUBDIR) >/tmp/openaic-dist-install.log 2>&1 || (tail -40 /tmp/openaic-dist-install.log; exit 1)
-	@mkdir -p $(DIST_DIR)/root/usr/local/share/doc/openaic/docs/zh-CN
-	@cp -f README.md README.zh-CN.md LICENSE $(DIST_DIR)/root/usr/local/share/doc/openaic/
-	@cp -f docs/*.md $(DIST_DIR)/root/usr/local/share/doc/openaic/docs/
-	@cp -f docs/zh-CN/*.md $(DIST_DIR)/root/usr/local/share/doc/openaic/docs/zh-CN/
+	@$(MAKE) install-sdk DESTDIR=$(CURDIR)/$(DIST_DIR)/root OPENAIC_SDK_PREFIX=/usr/local/openaic OPENAIC_LIBSUBDIR=$(OPENAIC_LIBSUBDIR) >/tmp/openaic-dist-install.log 2>&1 || (tail -40 /tmp/openaic-dist-install.log; exit 1)
+	@mkdir -p $(DIST_DIR)/root/usr/local/openaic/share/doc/openaic/docs/zh-CN
+	@cp -f README.md README.zh-CN.md LICENSE $(DIST_DIR)/root/usr/local/openaic/share/doc/openaic/
+	@cp -f docs/*.md $(DIST_DIR)/root/usr/local/openaic/share/doc/openaic/docs/
+	@cp -f docs/zh-CN/*.md $(DIST_DIR)/root/usr/local/openaic/share/doc/openaic/docs/zh-CN/
 	@printf '%s\n' \
 		'openaic SDK $(OPENAIC_VERSION) (preview)' \
-		'Extract into /usr/local (pkg-config prefix is /usr/local) or adjust paths.' \
-		'Patched OpenSSL $(OPENSSL_VERSION); do not mix with system OpenSSL in one process.' \
-		> $(DIST_DIR)/root/usr/local/share/doc/openaic/INSTALL.txt
-	@sh ci/make-sbom.sh $(DIST_DIR)/root/usr/local/share/doc/openaic/SBOM.json \
-		$(DIST_DIR)/root/usr/local/share/doc/openaic/BUILD-INFO.txt
-	@cp -f $(DIST_DIR)/root/usr/local/share/doc/openaic/SBOM.json $(DIST_DIR)/$(DIST_NAME).cdx.json
-	@tar -C $(DIST_DIR)/root/usr/local -czf $(DIST_DIR)/$(DIST_NAME).tar.gz .
+		'Extract into /usr/local/openaic (pkg-config prefix is /usr/local/openaic) or adjust paths.' \
+		'Headers live under the isolated prefix (/usr/local/openaic/include/openssl) to avoid system OpenSSL header collisions.' \
+		'Patched OpenSSL $(OPENSSL_VERSION) libraries are libcrypto-aic/libssl-aic; do not mix with system OpenSSL in one process.' \
+		> $(DIST_DIR)/root/usr/local/openaic/share/doc/openaic/INSTALL.txt
+	@sh ci/make-sbom.sh $(DIST_DIR)/root/usr/local/openaic/share/doc/openaic/SBOM.json \
+		$(DIST_DIR)/root/usr/local/openaic/share/doc/openaic/BUILD-INFO.txt
+	@cp -f $(DIST_DIR)/root/usr/local/openaic/share/doc/openaic/SBOM.json $(DIST_DIR)/$(DIST_NAME).cdx.json
+	@tar -C $(DIST_DIR)/root/usr/local/openaic -czf $(DIST_DIR)/$(DIST_NAME).tar.gz .
 	@(cd $(DIST_DIR) && sha256sum $(DIST_NAME).tar.gz > $(DIST_NAME).tar.gz.sha256)
 	@echo ">> wrote $(DIST_DIR)/$(DIST_NAME).tar.gz (+ .sha256 + .cdx.json)"
 

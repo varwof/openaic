@@ -43,7 +43,7 @@ done
 grep -q '"bomFormat": "CycloneDX"' "$CHECK/share/doc/openaic/SBOM.json"
 grep -q '"name": "openaic"' "$CHECK/share/doc/openaic/SBOM.json"
 grep -q 'openssl_baseline: ' "$CHECK/share/doc/openaic/BUILD-INFO.txt"
-if ! grep -q '^prefix=/usr/local$' "$CHECK/lib64/pkgconfig/openaic.pc"; then
+if ! grep -q '^prefix=/usr/local/openaic$' "$CHECK/lib64/pkgconfig/openaic.pc"; then
     echo "ERROR: openaic.pc does not use relocatable /usr/local prefix" >&2
     exit 1
 fi

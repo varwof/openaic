@@ -4,7 +4,10 @@
 
 - Patched OpenSSL 3.5.10 (`libcrypto-aic`/`libssl-aic`) is the TLS/X.509 backend.
   The `-aic` library/import-library/SONAME suffix distinguishes it from system
-  OpenSSL; do not mix both OpenSSL builds in the same process.
+  OpenSSL; do not mix both OpenSSL builds in the same process. The dist
+  archive installs under the isolated `/usr/local/openaic` prefix (headers in
+  `/usr/local/openaic/include/openssl`) so system `/usr/include/openssl` is not
+  shadowed.
 - `libopenaic` provides AIC-JWT/JWK/SPIFFE/plugin helpers.
 - `libopenaic-clc` provides CLC core/profile helpers (no OpenSSL dependency).
 - `openaic-tool` is the CLI.

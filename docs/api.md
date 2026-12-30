@@ -43,7 +43,8 @@ This is preview ABI/API. No long-term compatibility guarantee yet.
 - SDK patch/build: `3.5.10+aic.<n>` (default `OPENAIC_VERSION := 3.5.10+aic.0`)
 - `make dist-sdk` creates `build/dist/openaic-$(OPENAIC_VERSION).tar.gz`
   (headers, libraries, CLI, pkg-config/CMake metadata, docs) plus
-  `.sha256`, with `/usr/local` pkg-config/CMake prefix;
+  `.sha256`, with isolated `/usr/local/openaic` prefix (headers under
+  `/usr/local/openaic/include/openssl`, avoiding system OpenSSL headers);
 - `make check-dist` verifies the archive checksum, required files, metadata
   paths, SBOM/build-info and compiles/runs a consumer against the extracted SDK;
 - `make sbom` content is also written as `build/dist/openaic-*.cdx.json`
