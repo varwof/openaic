@@ -1,0 +1,41 @@
+name: nightly
+
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  full-openssl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Patch baseline check
+        run: make check-patch
+      - name: OpenSSL full test suite
+        run: make test-full
+
+  long-fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CC: gcc
+      FUZZ_RUNS: '10000'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Fetch Go reference types
+        run: git clone --depth 1 https://github.com/varwof/types.git ../types
+      - name: ASan/UBSan AIC suite
+        run: make test-asan
+      - name: Long fuzz smoke
+        run: make test-fuzz
