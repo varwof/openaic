@@ -44,6 +44,7 @@ $tests = [ordered]@{
     'aic_pqc_tls_test' = @("$Root\test\aic_pqc_tls_test.c")
     'aic_lifecycle_test' = @("$Root\test\aic_lifecycle_test.c")
     'principal_store_test' = @("$Root\test\principal_store_test.c", "$Root\src\aick_principal.c")
+    'replay_store_test' = @("$Root\test\replay_store_test.c", "$Root\src\aick_replay_file.c")
 }
 Set-Location $Root
 $failed = $false

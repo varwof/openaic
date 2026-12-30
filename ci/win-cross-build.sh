@@ -38,6 +38,8 @@ for t in aic_chain_test aic_tls_test aic_pqc_tls_test aic_lifecycle_test; do
 done
 $CC $CFLAGS -o "$BIN/principal_store_test.exe" test/principal_store_test.c \
     src/aick_principal.c $LIBS
+$CC $CFLAGS -o "$BIN/replay_store_test.exe" test/replay_store_test.c \
+    src/aick_replay_file.c $LIBS
 
 echo ">> Windows x86_64 MinGW cross-build OK ($BIN)"
 echo "   copy $BIN + test/vectors/out to a Windows host to run the .exe tests"

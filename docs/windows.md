@@ -46,7 +46,7 @@ VS2013's missing C99 `snprintf`/`strdup` with `/Dsnprintf=_snprintf
 
 ## Verified on Windows Server 2022 (winpe-test, VC2013)
 
-All six static test binaries built and passed on the Windows host:
+All seven static test binaries built and passed on the Windows host:
 
 - `aic_ext_test` (AIC DER/JSON/verify/RequirePQC)
 - `aic_chain_test` (chain/TLS flags/principal callback/replay store)
@@ -54,6 +54,7 @@ All six static test binaries built and passed on the Windows host:
 - `aic_pqc_tls_test` (ML-DSA chain + X25519MLKEM768 + Composite DA)
 - `aic_lifecycle_test` (CRL + principal validity/check_time)
 - `principal_store_test` (principal chain/CRL/OCSP lookup)
+- `replay_store_test` (file-backed replay store incl. TTL, Windows path)
 
 The same suites also passed with the MinGW-w64 cross-build on Windows Server
 2022 (ws2022).
@@ -61,6 +62,6 @@ The same suites also passed with the MinGW-w64 cross-build on Windows Server
 ## Not yet supported on Windows
 
 - Shared libraries (DLLs), import libs, MSVC packaging/pdb signing;
-- POSIX-only helpers: `aick_replay_file` file store and the nonce file helper;
+- `aick_nonce_file` has no Windows multi-process file lock yet (single-process only);
 - Windows-native socket/TLS interop test and CI runners;
 - Builds with newer MSVC toolsets (expected to be easier; untested here).
