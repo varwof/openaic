@@ -44,9 +44,11 @@ behaviour in `docs/verify.md` and the SDK notes in `docs/sdk.md`.
 
 ## Replay and session state
 
-- Single-process deployments may use the built-in bounded replay cache with a
-  TTL (`AIC_replay_set_ttl`). Set the TTL to at least the DA validity/acceptance
-  window.
+- Single-process deployments may use the built-in bounded replay cache
+  (open-addressed hash table keyed with per-context random hash keys, max
+  65536 live nonces, fail-closed at the bound) with a TTL
+  (`AIC_replay_set_ttl`). Set the TTL to at least the DA
+  validity/acceptance window.
 - Principal certificate lifecycle: AIC verifies the principal certificate's
   validity window; the reference helper `aick_principal_store_*` /
   `aick_principal_lookup()` (`<openaic/aick_principal.h>`) additionally

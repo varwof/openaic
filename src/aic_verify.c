@@ -20,6 +20,7 @@
 #include <openssl/evp.h>
 #include <openssl/objects.h>
 #include <openssl/params.h>
+#include <openssl/rand.h>
 #include <openssl/rsa.h>
 #include <openssl/sha.h>
 #include <openssl/x509.h>
@@ -1260,22 +1261,136 @@ static X509 *aic_find_user_by_keyhash(const AIC_PRINCIPALUID *pu,
 /*
  * ── replay cache ──────────────────────────────────────────────────────────
  *
- * Minimal nonce cache: simple growable array of 32-byte nonces + per-entry
- * seen flag. Production hardening (hash table, TTL, bounded size) is tracked
- * in docs/verify.md.
+ * Bounded in-process nonce cache: open-addressed hash table with 32-byte
+ * nonces, optional TTL expiry, tombstones for expired entries, and a hard
+ * fail-closed cap of AIC_REPLAY_MAX_ENTRIES live nonces. Insertions are
+ * protected by a per-context write lock and use a keyed SipHash-2-4 variant
+ * to resist adversarial bucket collisions.
  */
 
 #define AIC_REPLAY_MAX_ENTRIES 65536
+#define AIC_REPLAY_MAX_CAP (AIC_REPLAY_MAX_ENTRIES * 2)
+#define AIC_REPLAY_SLOT_EMPTY 0
+#define AIC_REPLAY_SLOT_LIVE 1
+#define AIC_REPLAY_SLOT_TOMB 2
+
+typedef struct aic_replay_slot_st {
+    unsigned char nonce[32];
+    uint64_t expires;
+    unsigned char state;
+} AIC_REPLAY_SLOT;
 
 struct aic_replay_ctx_st {
-    unsigned char (*nonces)[32];
-    uint64_t *expires;
-    size_t n, cap;
+    AIC_REPLAY_SLOT *slots;
+    size_t cap;
+    size_t n;
+    size_t tomb;
+    uint64_t hash_key[2];
     uint32_t ttl_seconds; /* 0 = no expiry */
     AIC_replay_store_cb store_cb;
     void *store_arg;
     CRYPTO_RWLOCK *lock;
 };
+
+static uint64_t aic_replay_rotl64(uint64_t x, int b)
+{
+    return (x << b) | (x >> (64 - b));
+}
+
+#define AIC_REPLAY_SIPROUND() do { \
+    v0 += v1; v1 = aic_replay_rotl64(v1, 13); v1 ^= v0; \
+    v0 = aic_replay_rotl64(v0, 32); \
+    v2 += v3; v3 = aic_replay_rotl64(v3, 16); v3 ^= v2; \
+    v0 += v3; v3 = aic_replay_rotl64(v3, 21); v3 ^= v0; \
+    v2 += v1; v1 = aic_replay_rotl64(v1, 17); v1 ^= v2; \
+    v2 = aic_replay_rotl64(v2, 32); \
+} while (0)
+
+static uint64_t aic_replay_hash(const AIC_REPLAY_CTX *ctx,
+                                const unsigned char *nonce)
+{
+    uint64_t v0 = ctx->hash_key[0] ^ UINT64_C(0x736f6d6570736575);
+    uint64_t v1 = ctx->hash_key[1] ^ UINT64_C(0x646f72616e646f6d);
+    uint64_t v2 = ctx->hash_key[0] ^ UINT64_C(0x6c7967656e657261);
+    uint64_t v3 = ctx->hash_key[1] ^ UINT64_C(0x7465646279746573);
+    uint64_t m, b;
+    int i;
+
+    for (i = 0; i < 4; i++) {
+        memcpy(&m, nonce + i * 8, sizeof(m));
+        v3 ^= m;
+        AIC_REPLAY_SIPROUND();
+        AIC_REPLAY_SIPROUND();
+        v0 ^= m;
+    }
+    b = (uint64_t)32U << 56;
+    v3 ^= b;
+    AIC_REPLAY_SIPROUND();
+    AIC_REPLAY_SIPROUND();
+    v0 ^= b;
+    v2 ^= UINT64_C(0xff);
+    AIC_REPLAY_SIPROUND();
+    AIC_REPLAY_SIPROUND();
+    AIC_REPLAY_SIPROUND();
+    AIC_REPLAY_SIPROUND();
+    return v0 ^ v1 ^ v2 ^ v3;
+}
+
+static int aic_replay_rehash(AIC_REPLAY_CTX *ctx, uint64_t now)
+{
+    AIC_REPLAY_SLOT *old = ctx->slots;
+    size_t oldcap = ctx->cap;
+    AIC_REPLAY_SLOT *slots;
+    size_t live = 0, i, cap, idx;
+
+    for (i = 0; i < oldcap; i++) {
+        if (old[i].state != AIC_REPLAY_SLOT_LIVE)
+            continue;
+        if (ctx->ttl_seconds > 0 && old[i].expires <= now)
+            continue;
+        live++;
+    }
+    if (live >= AIC_REPLAY_MAX_ENTRIES) {
+        /* Bound reached with no expired slots to reclaim. */
+        return 0;
+    }
+    cap = 16;
+    while (cap < (live + 1) * 2 && cap < AIC_REPLAY_MAX_CAP)
+        cap <<= 1;
+    if (cap < (live + 1) * 2)
+        return 0;
+    slots = OPENSSL_zalloc(cap * sizeof(*slots));
+    if (slots == NULL)
+        return 0;
+    for (i = 0; i < oldcap; i++) {
+        if (old[i].state != AIC_REPLAY_SLOT_LIVE)
+            continue;
+        if (ctx->ttl_seconds > 0 && old[i].expires <= now)
+            continue;
+        idx = (size_t)aic_replay_hash(ctx, old[i].nonce) & (cap - 1);
+        while (slots[idx].state == AIC_REPLAY_SLOT_LIVE)
+            idx = (idx + 1) & (cap - 1);
+        memcpy(slots[idx].nonce, old[i].nonce, 32);
+        slots[idx].expires = old[i].expires;
+        slots[idx].state = AIC_REPLAY_SLOT_LIVE;
+    }
+    OPENSSL_free(old);
+    ctx->slots = slots;
+    ctx->cap = cap;
+    ctx->n = live;
+    ctx->tomb = 0;
+    return 1;
+}
+
+static int aic_replay_prepare(AIC_REPLAY_CTX *ctx, uint64_t now)
+{
+    if (ctx->slots == NULL || ctx->cap == 0)
+        return aic_replay_rehash(ctx, now);
+    if (ctx->n >= AIC_REPLAY_MAX_ENTRIES
+        || (ctx->n + ctx->tomb + 1) * 2 > ctx->cap)
+        return aic_replay_rehash(ctx, now);
+    return 1;
+}
 
 AIC_REPLAY_CTX *AIC_replay_new(void)
 {
@@ -1287,6 +1402,11 @@ AIC_REPLAY_CTX *AIC_replay_new(void)
     if (ctx->lock == NULL) {
         OPENSSL_free(ctx);
         return NULL;
+    }
+    if (RAND_bytes((unsigned char *)ctx->hash_key,
+                   (int)sizeof(ctx->hash_key)) != 1) {
+        ctx->hash_key[0] = UINT64_C(0x0706050403020100);
+        ctx->hash_key[1] = UINT64_C(0x0f0e0d0c0b0a0908);
     }
     return ctx;
 }
@@ -1319,24 +1439,21 @@ void AIC_replay_free(AIC_REPLAY_CTX *ctx)
     if (ctx == NULL)
         return;
     CRYPTO_THREAD_lock_free(ctx->lock);
-    OPENSSL_free(ctx->nonces);
-    OPENSSL_free(ctx->expires);
+    OPENSSL_free(ctx->slots);
     OPENSSL_free(ctx);
 }
 
 int AIC_replay_check(AIC_REPLAY_CTX *ctx, const unsigned char *nonce,
                      size_t nonce_len)
 {
-    size_t i;
-    unsigned char (*p)[32];
-    uint64_t *e;
+    size_t i, idx, insert_idx = (size_t)-1;
     uint64_t now = 0;
     int ret = 0;
     AIC_replay_store_cb store_cb;
     void *store_arg;
     uint32_t ttl;
 
-    if (ctx == NULL || nonce_len != 32 || ctx->lock == NULL)
+    if (ctx == NULL || nonce == NULL || nonce_len != 32 || ctx->lock == NULL)
         return 0;
     if (!CRYPTO_THREAD_write_lock(ctx->lock))
         return 0;
@@ -1350,42 +1467,38 @@ int AIC_replay_check(AIC_REPLAY_CTX *ctx, const unsigned char *nonce,
         return 0;
     if (ctx->ttl_seconds > 0)
         now = (uint64_t)time(NULL);
-    /* drop expired entries (compact) */
-    if (ctx->ttl_seconds > 0 && ctx->n > 0) {
-        size_t w = 0;
-        for (i = 0; i < ctx->n; i++) {
-            if (ctx->expires != NULL && ctx->expires[i] <= now)
-                continue;
-            if (w != i) {
-                memcpy(ctx->nonces[w], ctx->nonces[i], 32);
-                if (ctx->expires != NULL)
-                    ctx->expires[w] = ctx->expires[i];
-            }
-            w++;
+    if (!aic_replay_prepare(ctx, now))
+        goto out;
+    idx = (size_t)aic_replay_hash(ctx, nonce) & (ctx->cap - 1);
+    for (i = 0; i < ctx->cap; i++) {
+        AIC_REPLAY_SLOT *slot = &ctx->slots[idx];
+
+        if (slot->state == AIC_REPLAY_SLOT_EMPTY) {
+            insert_idx = idx;
+            break;
         }
-        ctx->n = w;
+        if (slot->state == AIC_REPLAY_SLOT_TOMB) {
+            if (insert_idx == (size_t)-1)
+                insert_idx = idx;
+        } else if (ctx->ttl_seconds > 0 && slot->expires <= now) {
+            slot->state = AIC_REPLAY_SLOT_TOMB;
+            ctx->n--;
+            ctx->tomb++;
+            if (insert_idx == (size_t)-1)
+                insert_idx = idx;
+        } else if (CRYPTO_memcmp(slot->nonce, nonce, 32) == 0) {
+            goto out; /* replay */
+        }
+        idx = (idx + 1) & (ctx->cap - 1);
     }
-    if (ctx->n >= AIC_REPLAY_MAX_ENTRIES)
-        goto out; /* fail closed at the replay-cache bound */
-    for (i = 0; i < ctx->n; i++) {
-        if (CRYPTO_memcmp(ctx->nonces[i], nonce, 32) == 0)
-            goto out;  /* replay */
-    }
-    if (ctx->n == ctx->cap) {
-        size_t newcap = ctx->cap == 0 ? 8 : ctx->cap * 2;
-        p = OPENSSL_realloc(ctx->nonces, newcap * sizeof(ctx->nonces[0]));
-        if (p == NULL)
-            goto out;
-        ctx->nonces = p;
-        e = OPENSSL_realloc(ctx->expires, newcap * sizeof(ctx->expires[0]));
-        if (e == NULL)
-            goto out;
-        ctx->expires = e;
-        ctx->cap = newcap;
-    }
-    memcpy(ctx->nonces[ctx->n], nonce, 32);
-    if (ctx->expires != NULL)
-        ctx->expires[ctx->n] = (ctx->ttl_seconds > 0) ? (now + ctx->ttl_seconds) : 0;
+    if (insert_idx == (size_t)-1)
+        goto out; /* table unexpectedly full: fail closed */
+    if (ctx->slots[insert_idx].state == AIC_REPLAY_SLOT_TOMB)
+        ctx->tomb--;
+    memcpy(ctx->slots[insert_idx].nonce, nonce, 32);
+    ctx->slots[insert_idx].expires =
+        (ctx->ttl_seconds > 0) ? (now + ctx->ttl_seconds) : 0;
+    ctx->slots[insert_idx].state = AIC_REPLAY_SLOT_LIVE;
     ctx->n++;
     ret = 1;
 out:
