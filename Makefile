@@ -278,6 +278,10 @@ test-redis:
 test-sql:
 	@sh ci/sqlite-replay-smoke.sh
 
+.PHONY: test-sql-asan
+test-sql-asan:
+	@sh ci/sqlite-replay-asan.sh
+
 .PHONY: test-postgres
 test-postgres:
 	@sh ci/postgres-replay-smoke.sh

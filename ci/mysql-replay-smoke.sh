@@ -26,8 +26,8 @@ else
     fi
 fi
 # shellcheck disable=SC2086
-cc -Wall -Wextra -O2 -Iexamples $MYSQL_CFLAGS -o build/replay_mysql_test \
-    test/replay_mysql_test.c examples/replay_store_mysql.c $MYSQL_LIBS
+cc -Wall -Wextra -Werror -O2 -Iexamples $MYSQL_CFLAGS -o build/replay_mysql_test \
+    test/replay_mysql_test.c examples/replay_store_mysql.c $MYSQL_LIBS -pthread
 ./build/replay_mysql_test "${MYSQL_HOST:-127.0.0.1}" "${MYSQL_PORT:-3306}" \
     "${MYSQL_USER:-root}" "${MYSQL_PASSWORD:-testpass}" \
     "${MYSQL_DATABASE:-openaic_test}"

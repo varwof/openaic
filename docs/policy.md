@@ -88,14 +88,18 @@ behaviour in `docs/verify.md` and the SDK notes in `docs/sdk.md`.
   - PostgreSQL reference adapter: `examples/replay_store_postgres.c` /
     `examples/replay_store_postgres.h` (libpq) uses
     `INSERT ... ON CONFLICT (nonce) DO UPDATE ... WHERE expires_at <= server
-    time RETURNING 1` with server-clock expiry; built/tested against a
-    PostgreSQL 16 service in CI (`make test-postgres`).
+    time RETURNING 1` with server-clock expiry, a bounded per-store connection
+    pool (4 idle connections) and retry on connection/query failure; built and
+    tested against a PostgreSQL 16 service in CI (`make test-postgres`).
   - MySQL/MariaDB reference adapter: `examples/replay_store_mysql.c` /
     `examples/replay_store_mysql.h` (libmariadb/libmysqlclient) uses a
     transactional delete-expired + `INSERT IGNORE` with a
-    `VARBINARY(128)` primary key and server-clock expiry; built/tested against
-    a MariaDB 11 service in CI (`make test-mysql`).
+    `VARBINARY(128)` primary key and server-clock expiry, a bounded per-store
+    connection pool (4 idle connections), and retries deadlock/lock-timeout
+    failures (up to 3 attempts); built and tested against a MariaDB 11 service
+    in CI (`make test-mysql`).
+  - SQLite adapter reuses a per-store, mutex-serialized SQLite connection and
+    retries failed transactions with a fresh connection; ASan/UBSan smoke is
+    run in CI (`make test-sql-asan`).
   - All SQL stores must use TTL at least the DA validity/acceptance window and
-    fail closed on connection or transaction errors; for high-throughput
-    deployments replace the per-check connection with a pool in the same
-    callback.
+    fail closed on connection or transaction errors.

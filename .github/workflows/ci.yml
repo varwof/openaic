@@ -220,6 +220,8 @@ jobs:
           fi
       - name: Build and run SQLite replay store test
         run: make test-sql
+      - name: ASan/UBSan SQLite replay store test
+        run: make test-sql-asan
 
   redis-replay:
     runs-on: ubuntu-24.04

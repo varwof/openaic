@@ -12,6 +12,6 @@ else
     PQ_LIBS="-lpq"
 fi
 # shellcheck disable=SC2086
-cc -Wall -Wextra -O2 -Iexamples $PQ_CFLAGS -o build/replay_postgres_test \
-    test/replay_postgres_test.c examples/replay_store_postgres.c $PQ_LIBS
+cc -Wall -Wextra -Werror -O2 -Iexamples $PQ_CFLAGS -o build/replay_postgres_test \
+    test/replay_postgres_test.c examples/replay_store_postgres.c $PQ_LIBS -pthread
 ./build/replay_postgres_test "${PG_CONNINFO:-host=127.0.0.1 port=5432 user=postgres password=testpass dbname=openaic_test}"
