@@ -112,10 +112,12 @@ actual AIC SDKs against openaic/Go-generated certificates, DelegationAuth,
 PQC/Composite certificate-chain and signature corpora (`make test-sdk-interop`).
 The standard-library TLS peers remain separate transport-level tests.
 
-Code-quality CI gates include static analysis (`cppcheck`), CLC gcov coverage
-smoke (`make coverage-smoke`), ThreadSanitizer over the Redis replay store
-(`make tsan-replay-smoke`), Valgrind memcheck over CLC and Redis/SQLite replay
-(`make valgrind-smoke`), ASan/UBSan SQLite replay (`make test-sql-asan`), and a
+Code-quality CI gates include static analysis (`cppcheck` and CodeQL),
+CLC gcov coverage smoke (`make coverage-smoke`), ThreadSanitizer over the
+Redis replay store (`make tsan-replay-smoke`), Valgrind memcheck over CLC and
+Redis/SQLite replay (`make valgrind-smoke`), ASan/UBSan SQLite replay
+(`make test-sql-asan`), a reproducible SDK dist archive check
+(`make check-repro-dist`, normalized mtimes via `SOURCE_DATE_EPOCH`), and a
 benchmark smoke on Linux gcc (`make bench ITERS=20`).
 
 ## Deployment and release notes (preview)

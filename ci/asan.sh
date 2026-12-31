@@ -67,6 +67,10 @@ $CC $SAN $INC -o "$ASAN_DIR/bin/replay_store_test" test/replay_store_test.c \
     src/aick_replay_file.c $LIB
 "$ASAN_DIR/bin/replay_store_test"
 
+$CC $SAN $INC -o "$ASAN_DIR/bin/replay_cache_test" test/replay_cache_test.c \
+    $LIB
+"$ASAN_DIR/bin/replay_cache_test"
+
 $CC $SAN $INC -o "$ASAN_DIR/bin/aic_lifecycle_test" test/aic_lifecycle_test.c $LIB
 "$ASAN_DIR/bin/aic_lifecycle_test" test/vectors/out
 

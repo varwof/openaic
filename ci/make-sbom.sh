@@ -15,7 +15,15 @@ TAR_SHA="$(sha256_file "$TARBALL" 2>/dev/null || echo unknown)"
 PATCH_SHA="$(sha256_file "$PATCH_FILE")"
 CJSON_SHA="$(cat lib/cjson/cJSON.c lib/cjson/cJSON.h | sha256_stdin)"
 GIT_REV="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
-BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then
+    BUILD_EPOCH="$SOURCE_DATE_EPOCH"
+elif git rev-parse --verify HEAD >/dev/null 2>&1; then
+    BUILD_EPOCH="$(git log -1 --format=%ct)"
+else
+    BUILD_EPOCH="$(date +%s)"
+fi
+BUILD_DATE="$(BUILD_EPOCH="$BUILD_EPOCH" python3 -c \
+    'import datetime, os; print(datetime.datetime.fromtimestamp(int(os.environ["BUILD_EPOCH"]), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))')"
 
 cat > "$INFO" <<EOF
 openaic_version: $VERSION

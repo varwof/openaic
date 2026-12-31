@@ -426,7 +426,7 @@ dist-sdk: sdk-libs
 	@sh ci/make-sbom.sh $(DIST_DIR)/root/usr/local/openaic/share/doc/openaic/SBOM.json \
 		$(DIST_DIR)/root/usr/local/openaic/share/doc/openaic/BUILD-INFO.txt
 	@cp -f $(DIST_DIR)/root/usr/local/openaic/share/doc/openaic/SBOM.json $(DIST_DIR)/$(DIST_NAME).cdx.json
-	@tar -C $(DIST_DIR)/root/usr/local/openaic -czf $(DIST_DIR)/$(DIST_NAME).tar.gz .
+	@python3 ci/make-tar.py $(DIST_DIR)/root/usr/local/openaic $(DIST_DIR)/$(DIST_NAME).tar.gz
 	@(cd $(DIST_DIR) && $(SHA256SUM) $(DIST_NAME).tar.gz > $(DIST_NAME).tar.gz.sha256)
 	@echo ">> wrote $(DIST_DIR)/$(DIST_NAME).tar.gz (+ .sha256 + .cdx.json)"
 
@@ -453,6 +453,10 @@ bench: $(PATCH_DIR)/libcrypto-aic.a $(PATCH_DIR)/libssl-aic.a
 .PHONY: check-dist
 check-dist: dist-sdk
 	@sh ci/check-dist.sh
+
+.PHONY: check-repro-dist
+check-repro-dist: dist-sdk
+	@sh ci/check-repro-dist.sh
 
 .PHONY: test-sdk
 test-sdk:

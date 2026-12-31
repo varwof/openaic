@@ -48,6 +48,7 @@ $tests = [ordered]@{
     'aic_lifecycle_test' = @("$Root\test\aic_lifecycle_test.c")
     'principal_store_test' = @("$Root\test\principal_store_test.c", "$Root\src\aick_principal.c")
     'replay_store_test' = @("$Root\test\replay_store_test.c", "$Root\src\aick_replay_file.c")
+    'replay_cache_test' = @("$Root\test\replay_cache_test.c")
     'nonce_file_test' = @("$Root\test\nonce_file_test.c", "$Root\src\aick_nonce_file.c")
 }
 Set-Location $Root
