@@ -49,6 +49,25 @@ jobs:
         run: make test-sdk
       - name: SDK dist archive and smoke
         run: make check-dist
+      - name: Benchmark smoke
+        if: matrix.os == 'ubuntu-24.04' && matrix.cc == 'gcc'
+        run: make bench ITERS=20
+
+  quality:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch CLC reference corpus
+        run: git clone --depth 1 https://github.com/varwof/capability.git ../capability
+      - name: CLC coverage smoke
+        run: make coverage-smoke
+      - name: Static analysis (cppcheck)
+        run: |
+          if ! command -v cppcheck >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y cppcheck
+          fi
+          make cppcheck-smoke
 
   sanitizers:
     runs-on: ubuntu-24.04

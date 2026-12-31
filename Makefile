@@ -282,6 +282,14 @@ test-sql:
 test-sql-asan:
 	@sh ci/sqlite-replay-asan.sh
 
+.PHONY: coverage-smoke
+coverage-smoke:
+	@sh ci/coverage-smoke.sh
+
+.PHONY: cppcheck-smoke
+cppcheck-smoke:
+	@sh ci/cppcheck-smoke.sh
+
 .PHONY: test-postgres
 test-postgres:
 	@sh ci/postgres-replay-smoke.sh
