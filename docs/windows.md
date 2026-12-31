@@ -11,9 +11,10 @@ vectors):
    `ci/win-msvc-build-dlls.ps1` (DLLs + consumer smoke) and
    `ci/win-msvc-dist.ps1` (SDK zip).
 
-GitHub Actions runs both `windows` (eight MSVC C test suites) and
-`windows-dll` (shared patched OpenSSL + `openaic*.dll` + DLL consumer smoke);
-the release workflow packages `openaic-<version>-windows-x64.zip`.
+GitHub Actions runs both `windows` (eight MSVC C test suites plus live
+C↔Go/Java/.NET TLS 1.3 interop) and `windows-dll` (shared patched OpenSSL +
+`openaic*.dll` + DLL consumer smoke); the release workflow packages
+`openaic-<version>-windows-x64.zip`.
 
 ## MSVC build procedure (tested with VS2013 18.00)
 
@@ -119,11 +120,22 @@ The same suites also passed with the MinGW-w64 cross-build on Windows Server
 
 and writes a `.zip.sha256` and CycloneDX `.cdx.json`.
 
-## Not yet supported on Windows
+## Windows TLS interop (preview)
 
-- MSVC installer/pdb signing;
-- Windows-native socket/TLS interop test (CI currently runs the eight MSVC C
-  tests and the DLL consumer smoke).
+`ci/win-msvc-build-tls-interop.ps1` builds `tls_interop.exe` against static
+patched OpenSSL and `ci/win-tls-interop.ps1` runs live TLS 1.3 handshakes
+between the C AIC-verifying peer and standard Go/Java/.NET peers in both
+directions (C client/server, Go client/server, Java client/server, .NET
+client/server). The .NET peer reimports PEM certificates as PKCS#12 on
+Windows so Schannel has a usable persisted key handle.
 
 `aick_nonce_file` uses `flock()` on POSIX and `LockFileEx()` on Windows; the
 `nonce_file_test` suite exercises multi-process contention on the same store.
+
+## Not yet supported on Windows
+
+- MSVC installer/Authenticode signing and PDB distribution;
+- Windows ARM64 builds;
+- Windows CI for the SQLite/Redis/PostgreSQL/MySQL replay adapters (their
+  sources are compiled in the DLL build, but runtime service tests are
+  currently Linux-only).

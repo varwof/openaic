@@ -91,9 +91,10 @@ patched OpenSSL + tests is also verified (`docs/windows.md`,
 (`libcrypto-3-x64-aic.dll`/`libssl-3-x64-aic.dll` + `openaic-cjson.dll`/
 `openaic.dll`/`openaic-clc.dll`) and the DLL consumer smoke are also verified
 (`ci/win-msvc-build-dlls.ps1`). GitHub Actions also runs the MSVC tests on
-`windows-latest`. Windows installer/pdb signing is not yet supported;
-`aick_nonce_file` uses `LockFileEx()` for multi-process locking on Windows and
-`aick_replay_file` works on Windows (Win32 CRT path).
+`windows-latest`; the `windows` job also runs live C↔Go/Java/.NET TLS 1.3
+interop via `ci/win-tls-interop.ps1`. Windows installer/Authenticode signing
+is not yet supported; `aick_nonce_file` uses `LockFileEx()` for multi-process
+locking on Windows and `aick_replay_file` works on Windows (Win32 CRT path).
 
 macOS arm64 (GitHub-hosted macOS 26 runner, Apple clang, Go 1.26, Temurin
 Java 17 and .NET 8) runs `make check-patch`, `make test-all`, `make test-sdk`,
