@@ -290,6 +290,14 @@ coverage-smoke:
 cppcheck-smoke:
 	@sh ci/cppcheck-smoke.sh
 
+.PHONY: tsan-replay-smoke
+tsan-replay-smoke:
+	@sh ci/tsan-replay-smoke.sh
+
+.PHONY: valgrind-smoke
+valgrind-smoke:
+	@sh ci/valgrind-smoke.sh
+
 .PHONY: test-postgres
 test-postgres:
 	@sh ci/postgres-replay-smoke.sh

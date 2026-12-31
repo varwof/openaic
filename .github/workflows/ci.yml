@@ -69,6 +69,25 @@ jobs:
           fi
           make cppcheck-smoke
 
+  memory-checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ensure memory-check tooling
+        run: |
+          if ! command -v valgrind >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y valgrind
+          fi
+          if ! printf '#include <sqlite3.h>\n' | cc -x c -E - >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y libsqlite3-dev
+          fi
+      - name: ThreadSanitizer Redis replay smoke
+        run: make tsan-replay-smoke
+      - name: Valgrind CLC and replay smoke
+        run: make valgrind-smoke
+
   sanitizers:
     runs-on: ubuntu-24.04
     env:
