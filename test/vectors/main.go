@@ -380,6 +380,7 @@ func main() {
 	}
 
 
+
 	/* ── PQC vectors: pure ML-DSA and Composite ML-DSA ───────────────────── */
 
 	noncePQC := make([]byte, 32)
@@ -680,8 +681,9 @@ func main() {
 		}
 	}
 
-	// Copy static fixtures (currently the two brainpool Composite ML-DSA
-	// vectors, generated with BouncyCastle because Go/CIRCL lacks brainpool).
+	// Copy static fixtures (the two brainpool Composite ML-DSA vectors,
+	// generated with BouncyCastle because Go/CIRCL lacks brainpool, and the
+	// Go-core-generated ML-DSA TSA response for the PKCS7/TS regression test).
 	if matches, err := filepath.Glob("fixtures/*.pem"); err == nil {
 		for _, src := range matches {
 			data, err := os.ReadFile(src)
@@ -690,6 +692,21 @@ func main() {
 			}
 			dst := filepath.Join(*outDir, filepath.Base(src))
 			if err := os.WriteFile(dst, data, 0o600); err != nil {
+				fatal(err)
+			}
+		}
+	}
+	if tsaFiles, err := filepath.Glob("fixtures/pqc-ts/*"); err == nil && len(tsaFiles) > 0 {
+		tsaOut := filepath.Join(*outDir, "pqc-ts")
+		if err := os.MkdirAll(tsaOut, 0o700); err != nil {
+			fatal(err)
+		}
+		for _, src := range tsaFiles {
+			data, err := os.ReadFile(src)
+			if err != nil {
+				fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(tsaOut, filepath.Base(src)), data, 0o600); err != nil {
 				fatal(err)
 			}
 		}

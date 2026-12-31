@@ -43,6 +43,7 @@ $libs = @(
 $tests = [ordered]@{
     'aic_ext_test' = @("$Root\test\aic_ext_test.c", "$Root\lib\openaic.c", "$Root\lib\cjson\cJSON.c")
     'aic_chain_test' = @("$Root\test\aic_chain_test.c", "$Root\lib\openaic.c", "$Root\lib\cjson\cJSON.c")
+    'pkcs7_ts_mldsa_test' = @("$Root\test\pkcs7_ts_mldsa_test.c")
     'aic_tls_test' = @("$Root\test\aic_tls_test.c")
     'aic_pqc_tls_test' = @("$Root\test\aic_pqc_tls_test.c")
     'aic_lifecycle_test' = @("$Root\test\aic_lifecycle_test.c")

@@ -12,6 +12,7 @@ the **OpenSSL 3.5.10 release tarball** source tree it makes these changes:
 | `include/openssl/obj_mac.h` | regenerated: `SN_AIC`/`LN_AIC`/`NID_AIC 1487`/`OBJ_AIC` |
 | `crypto/objects/obj_dat.h` | regenerated: OID serialized bytes + `nid_objs`/`sn_objs`/`ln_objs`/`obj_objs` |
 | `crypto/objects/obj_xref.h` | regenerated (copyright year only) |
+| `crypto/pkcs7/pk7_doit.c` | verifies signed attributes for no-prehash signers (ML-DSA / Ed25519) via one-shot `EVP_DigestVerify`, fixing PKCS#7 / RFC 3161 `ts -verify` on PQC TimeStampTokens |
 | `crypto/x509/ext_dat.h` | appends `extern const X509V3_EXT_METHOD ossl_v3_aic;` |
 | `crypto/x509/standard_exts.h` | appends `&ossl_v3_aic` at the end of `standard_exts[]` (highest NID, keeps ascending order) |
 | `crypto/x509/v3_aic.c` (new) | extension method: ASN.1 templates, d2i/i2d, printing, config v2i/i2v (see `../src/v3_aic.c`, maintained in sync) |
@@ -23,7 +24,7 @@ the **OpenSSL 3.5.10 release tarball** source tree it makes these changes:
 | `crypto/x509/build.info` | adds `v3_aic.c aic_verify.c` |
 | `Configurations/platform/{Unix,Windows,mingw}.pm` | appends the `-aic` shlib variant to shared/static/import library names, SONAMEs and symlinks (e.g. `libcrypto-aic.so.3`, `libcrypto-aic.a`, `libcrypto-aic.lib`, `libcrypto-3-x64-aic.dll`) so patched OpenSSL cannot be confused with system `libcrypto`/`libssl` |
 | `Configurations/shared-info.pl` | uses `@rpath` as the macOS `install_name` base for `libcrypto-aic`/`libssl-aic` dylibs, keeping SDK and build-tree binaries relocatable |
-| `util/libcrypto.num` | exports 55 AIC symbols (ordinals 6055–6109) |
+| `util/libcrypto.num` | exports 67 AIC symbols (ordinals 6055–6121) |
 
 ## Why a patch and not a provider
 
@@ -100,7 +101,7 @@ Missing the `obj_compat.h` append loses the `DEPRECATED_3_0` section.
 
 ### Symbol export and ordinals
 
-The `libcrypto.ld` version script's `local: *` hides new symbols, so the 55 AIC
+The `libcrypto.ld` version script's `local: *` hides new symbols, so the 67 AIC
 symbols must be appended to `util/libcrypto.num` (format
 `NAME<pad>N\t3_5_0\tEXIST::FUNCTION:`), then `make libcrypto.ld`
 (mkdef.pl regenerates it).
@@ -122,6 +123,10 @@ symbols must be appended to `util/libcrypto.num` (format
 - `make test-openssl` runs targeted upstream tests (`test_x509`,
   `test_internal_x509`, `test_verify`, `test_ssl`, `test_sslapi`,
   `test_ordinals`);
+- `test/pkcs7_ts_mldsa_test.c` (run by `make test-aic`) verifies an ML-DSA-65
+  `TimeStampResponse` and its detached `TimeStampToken` through the PKCS#7/TS
+  path and rejects a tampered response; the fixture is produced by the Go core
+  TSA because OpenSSL cannot yet sign PKCS#7 with ML-DSA;
 - `make test-asan` (`ci/asan.sh`) builds patched OpenSSL with ASan+UBSan
   (`no-shared`) and runs the AIC/AIC-TLS/PQC-TLS tests;
 - `make test-full` runs the complete OpenSSL upstream test suite;

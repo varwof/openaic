@@ -179,6 +179,11 @@ test-aic: build test-helper
 		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
 		-lcrypto-aic -lssl-aic -Wall -Wextra -O2
 	@$(TEST_ENV) ./build/aic_chain_test test/vectors/out
+	@$(CC) -o build/pkcs7_ts_mldsa_test test/pkcs7_ts_mldsa_test.c \
+		-I$(PATCH_DIR)/include \
+		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \
+		-lcrypto-aic -lssl-aic -Wall -Wextra -O2
+	@$(TEST_ENV) ./build/pkcs7_ts_mldsa_test test/vectors/out
 	@$(CC) -o build/replay_store_test test/replay_store_test.c src/aick_replay_file.c \
 		-Isrc -I$(PATCH_DIR)/include \
 		-L$(PATCH_DIR) -Wl,-rpath,$(abspath $(PATCH_DIR)) \

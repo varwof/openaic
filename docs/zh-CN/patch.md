@@ -17,6 +17,7 @@ tarball** 的源码树做如下改动：
 | `include/openssl/obj_mac.h` | 重生成：`SN_AIC`/`LN_AIC`/`NID_AIC 1487`/`OBJ_AIC` |
 | `crypto/objects/obj_dat.h` | 重生成：OID 序列化字节 + `nid_objs`/`sn_objs`/`ln_objs`/`obj_objs` |
 | `crypto/objects/obj_xref.h` | 重生成（仅版权年份变化） |
+| `crypto/pkcs7/pk7_doit.c` | 对无预哈希签名者（ML-DSA / Ed25519）用一次性 `EVP_DigestVerify` 验证 signed attributes，修复 PKCS#7 / RFC 3161 `ts -verify` 对 PQC TimeStampToken 的验证 |
 | `crypto/x509/ext_dat.h` | 追加 `extern const X509V3_EXT_METHOD ossl_v3_aic;` |
 | `crypto/x509/standard_exts.h` | `standard_exts[]` 末尾追加 `&ossl_v3_aic`（NID 最大，保持升序） |
 | `crypto/x509/v3_aic.c`（新增） | 扩展方法：ASN.1 模板、d2i/i2d、打印、config v2i/i2v（见 `../src/v3_aic.c`，本仓库同步维护） |
@@ -26,7 +27,7 @@ tarball** 的源码树做如下改动：
 | `crypto/x509/x509_vfy.c` | 链签名验证走 `AIC_verify_x509_cert_signature`；EC 参数/密钥等级检查跳过 composite SPKI |
 | `crypto/x509/v3_purp.c` | 识别 Composite ML-DSA 签发者 SPKI 与主体签名算法匹配 |
 | `crypto/x509/build.info` | 加入 `v3_aic.c aic_verify.c` |
-| `util/libcrypto.num` | 追加 54 个 AIC 符号（ordinals 6055–6108）导出 |
+| `util/libcrypto.num` | 追加 67 个 AIC 符号（ordinals 6055–6121）导出 |
 
 ## 为什么用"补丁"而不是 provider
 
@@ -87,7 +88,7 @@ sed -e '1,8d' crypto/objects/obj_compat.h >> /tmp/h && mv /tmp/h include/openssl
 
 ### 符号导出与 ordinals
 
-`libcrypto.ld` 版本脚本的 `local: *` 会隐藏新符号，因此 54 个 AIC 符号必须
+`libcrypto.ld` 版本脚本的 `local: *` 会隐藏新符号，因此 67 个 AIC 符号必须
 追加进 `util/libcrypto.num`（格式 `NAME<pad>N\t3_5_0\tEXIST::FUNCTION:`），
 再 `make libcrypto.ld`（mkdef.pl 重新生成）。
 
@@ -100,4 +101,5 @@ sed -e '1,8d' crypto/objects/obj_compat.h >> /tmp/h && mv /tmp/h include/openssl
 - `make fetch` 校验 tarball 的 SHA-256；
 - `make build` 在副本上构建；
 - CI（`ci/build.sh`）在干净的 3.5.10 源树上验证 `git apply --check` 全绿后再构建；
+- `test/pkcs7_ts_mldsa_test.c`（由 `make test-aic` 运行）通过 PKCS#7/TS 路径验证 ML-DSA-65 `TimeStampResponse` 与分离的 `TimeStampToken`，并拒绝被篡改的响应；夹具由 Go core TSA 生成（OpenSSL 目前尚不能用 ML-DSA 签 PKCS#7）；
 - 全量 `make test` 运行 OpenSSL 上游测试套件加 openaic 测试。
