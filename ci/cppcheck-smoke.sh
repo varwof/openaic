@@ -12,5 +12,6 @@ cppcheck --enable=warning,performance,portability --error-exitcode=1 --quiet \
     src/aick_digest.c src/aick_nonce_file.c src/aick_replay_file.c \
     src/aick_replay_redis.c src/aick_principal.c \
     examples/replay_store_sqlite.c examples/replay_store_postgres.c \
+    examples/replay_store_mysql.c \
     test/nonce_file_test.c test/replay_store_test.c
 echo ">> cppcheck OK"

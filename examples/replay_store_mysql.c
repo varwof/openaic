@@ -8,17 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(__has_include)
-# if __has_include(<mysql.h>)
-#  include <mysql.h>
-# elif __has_include(<mysql/mysql.h>)
-#  include <mysql/mysql.h>
-# else
-#  error "MySQL/MariaDB C client header not found"
-# endif
-#else
-# include <mysql.h>
-#endif
+#include <mysql.h>
 
 #ifdef _WIN32
 # include <windows.h>
