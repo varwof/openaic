@@ -1,0 +1,5 @@
+# Cryptographic fixtures must keep exact bytes across platforms.
+# The ML-DSA TSA fixture signs the LF-terminated data.txt; a CRLF checkout on
+# Windows changes the message imprint and breaks TS verification.
+test/vectors/fixtures/pqc-ts/data.txt -text
+test/vectors/fixtures/pqc-ts/*.tsr binary
