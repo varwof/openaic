@@ -77,8 +77,9 @@ behaviour in `docs/verify.md` and the SDK notes in `docs/sdk.md`.
     `<openaic/aick_replay_redis.h>` implements a distributed Redis store using
     atomic `SET key 1 NX PX ttl_ms`; `+OK` means fresh, nil/connection/error
     means replay or store failure (fail closed). It supports optional Redis
-    `AUTH`, configurable bounded per-store connection pool and socket
-    send/recv timeout (with one fresh-connection retry on stale sockets) and,
+    `AUTH`, configurable bounded per-store connection pool and nonblocking
+    connect + socket send/recv timeout (with one fresh-connection retry on
+    stale sockets) and,
     via `aick_replay_redis_new_ex()`, TLS/mTLS with server certificate +
     hostname verification enabled by default.
   - SQLite reference adapter: `examples/replay_store_sqlite.c` /

@@ -29,7 +29,10 @@ static void mutex_lock(aick_mutex_t *m) { EnterCriticalSection(m); }
 static void mutex_unlock(aick_mutex_t *m) { LeaveCriticalSection(m); }
 static void mutex_destroy(aick_mutex_t *m) { DeleteCriticalSection(m); }
 #else
+# include <errno.h>
+# include <fcntl.h>
 # include <netdb.h>
+# include <poll.h>
 # include <pthread.h>
 # include <sys/socket.h>
 # include <sys/time.h>
@@ -188,6 +191,90 @@ static int redis_send_command(redis_conn *c, const char *const *args,
     return rc;
 }
 
+static int set_socket_nonblocking(AICK_SOCKET fd, int nonblocking)
+{
+#ifdef _WIN32
+    u_long mode = nonblocking ? 1UL : 0UL;
+    return ioctlsocket(fd, FIONBIO, &mode) == 0 ? 0 : -1;
+#else
+    int flags = fcntl(fd, F_GETFL, 0);
+    if (flags < 0)
+        return -1;
+    if (nonblocking)
+        flags |= O_NONBLOCK;
+    else
+        flags &= ~O_NONBLOCK;
+    return fcntl(fd, F_SETFL, flags) == 0 ? 0 : -1;
+#endif
+}
+
+static int connect_with_timeout(AICK_SOCKET fd, const struct sockaddr *addr,
+                                aick_socklen_t addrlen, uint32_t timeout_ms)
+{
+    int in_progress = 0;
+    int soerr = 0;
+    int rc;
+
+    if (set_socket_nonblocking(fd, 1) != 0)
+        return -1;
+    rc = connect(fd, addr, addrlen);
+    if (rc != 0) {
+#ifdef _WIN32
+        int werr = WSAGetLastError();
+        in_progress = werr == WSAEWOULDBLOCK || werr == WSAEINPROGRESS;
+#else
+        in_progress = errno == EINPROGRESS || errno == EWOULDBLOCK;
+#endif
+        if (!in_progress) {
+            (void)set_socket_nonblocking(fd, 0);
+            return -1;
+        }
+    }
+    if (rc != 0) {
+#ifdef _WIN32
+        fd_set wfds, efds;
+        struct timeval tv;
+        int sel;
+        int slen = (int)sizeof(soerr);
+
+        FD_ZERO(&wfds);
+        FD_ZERO(&efds);
+        FD_SET(fd, &wfds);
+        FD_SET(fd, &efds);
+        tv.tv_sec = (long)(timeout_ms / 1000u);
+        tv.tv_usec = (long)((timeout_ms % 1000u) * 1000u);
+        sel = select(0, NULL, &wfds, &efds, &tv);
+        if (sel <= 0
+            || getsockopt(fd, SOL_SOCKET, SO_ERROR, (char *)&soerr,
+                          &slen) != 0
+            || soerr != 0) {
+            (void)set_socket_nonblocking(fd, 0);
+            return -1;
+        }
+#else
+        struct pollfd pfd;
+        socklen_t slen = (socklen_t)sizeof(soerr);
+        int pret;
+
+        pfd.fd = fd;
+        pfd.events = POLLOUT;
+        pfd.revents = 0;
+        do {
+            pret = poll(&pfd, 1, (int)timeout_ms);
+        } while (pret < 0 && errno == EINTR);
+        if (pret <= 0
+            || getsockopt(fd, SOL_SOCKET, SO_ERROR, &soerr, &slen) != 0
+            || soerr != 0) {
+            (void)set_socket_nonblocking(fd, 0);
+            return -1;
+        }
+#endif
+    }
+    if (set_socket_nonblocking(fd, 0) != 0)
+        return -1;
+    return 0;
+}
+
 static AICK_SOCKET connect_tcp(const char *host, const char *port,
                                uint32_t timeout_ms)
 {
@@ -226,7 +313,8 @@ static AICK_SOCKET connect_tcp(const char *host, const char *port,
         }
 # endif
 #endif
-        if (connect(fd, rp->ai_addr, (aick_socklen_t)rp->ai_addrlen) == 0)
+        if (connect_with_timeout(fd, rp->ai_addr, (aick_socklen_t)rp->ai_addrlen,
+                                 timeout_ms) == 0)
             break;
         AICK_CLOSE_SOCKET(fd);
         fd = AICK_INVALID_SOCKET;
